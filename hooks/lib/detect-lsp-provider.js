@@ -334,15 +334,15 @@ function buildStructuredSuggestions(symbol, intent) {
 
 /**
  * Assemble a structured block response that blocking hooks can emit via
- * console.log(JSON.stringify(...)). Keeps `decision` and `reason` fields
- * intact (backward compatible with existing consumers) while adding rich
- * metadata: `hook`, `symbols`, `intent`, `providers`, `suggestions[]`.
+ * console.log(JSON.stringify(...)): a PreToolUse deny (hookSpecificOutput) plus
+ * metadata: `hook`, `symbols`, `intent`, `providers`, `suggestions[]`. Until v2.4
+ * it carried the deprecated top-level `decision` / `reason` pair instead.
  *
  * @param {object} params
  * @param {string} params.hook       hook filename identifier (e.g. 'lsp-first-guard')
  * @param {string[]} params.symbols  detected code symbols from user input
  * @param {string} params.intent     navigation intent for suggestions
- * @param {string} params.reason     human-readable reason (goes into `reason` field)
+ * @param {string} params.reason     human-readable reason (goes into `permissionDecisionReason`)
  * @returns {object} JSON-serialisable block response
  */
 function buildStructuredBlockResponse({ hook, symbols, intent, reason }) {
@@ -354,9 +354,13 @@ function buildStructuredBlockResponse({ hook, symbols, intent, reason }) {
       suggestions.push({ symbol: String(sym), ...s });
     }
   }
+  // PreToolUse deprecated the top-level decision/reason pair; permissionDecision is the current form.
   return {
-    decision: 'block',
-    reason:   String(reason ?? ''),
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: String(reason ?? ''),
+    },
     hook:     String(hook ?? ''),
     symbols:  symbolList.map(String),
     intent:   String(intent ?? ''),

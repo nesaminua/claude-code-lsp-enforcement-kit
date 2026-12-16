@@ -39,10 +39,49 @@ test('re-running the installer adds no duplicates', () => {
   assert.deepEqual(second.hooks, first.hooks);
 });
 
-test('upgrade from a v2.3 install adds the ToolSearch tracker entry', () => {
+test('DS-1: an unparseable settings.json aborts the install and stays byte-identical', () => {
   const box = sandbox();
-  const old = spawnSync('git', ['-C', ROOT, 'show', 'v2.3.3:install.sh'], { encoding: 'utf8' });
-  assert.equal(old.status, 0, old.stderr);
+  const settings = path.join(box.home, '.claude', 'settings.json');
+  fs.mkdirSync(path.dirname(settings), { recursive: true });
+  const broken = '{ "permissions": { "allow": ["Bash(ls)"] }, "env": { "A": "1" }, }\n';
+  fs.writeFileSync(settings, broken);
+  const r = spawnSync('bash', [path.join(ROOT, 'install.sh')], { env: { ...process.env, HOME: box.home }, encoding: 'utf8' });
+  assert.notEqual(r.status, 0);
+  assert.equal(fs.readFileSync(settings, 'utf8'), broken);
+});
+
+test('DS-1: the installer backs up settings.json before writing it', () => {
+  const box = sandbox();
+  const settings = path.join(box.home, '.claude', 'settings.json');
+  fs.mkdirSync(path.dirname(settings), { recursive: true });
+  fs.writeFileSync(settings, '{"env":{"A":"1"}}');
+  const { settings: after } = install(box);
+  assert.deepEqual(after.env, { A: '1' });
+  const backups = fs.readdirSync(path.dirname(settings)).filter((f) => f.startsWith('settings.json.bak-'));
+  assert.equal(backups.length, 1);
+  assert.equal(fs.readFileSync(path.join(path.dirname(settings), backups[0]), 'utf8'), '{"env":{"A":"1"}}');
+});
+
+test('DS-7: a kit hook under a customised matcher is not added twice', () => {
+  const box = sandbox();
+  const settings = path.join(box.home, '.claude', 'settings.json');
+  fs.mkdirSync(path.dirname(settings), { recursive: true });
+  fs.writeFileSync(settings, JSON.stringify({ hooks: { PreToolUse: [
+    { matcher: 'Bash|Shell', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/bash-grep-block.js' }] },
+  ] } }));
+  const { settings: after } = install(box);
+  const entries = after.hooks.PreToolUse.filter((e) => e.hooks.some((h) => h.command.endsWith('/bash-grep-block.js')));
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].matcher, 'Bash|Shell');
+});
+
+const oldInstaller = spawnSync('git', ['-C', ROOT, 'show', 'v2.3.3:install.sh'], { encoding: 'utf8' });
+
+test('upgrade from a v2.3 install adds the ToolSearch tracker entry', {
+  skip: oldInstaller.status !== 0 && 'v2.3.3 tag not available (tarball or shallow clone)',
+}, () => {
+  const box = sandbox();
+  const old = oldInstaller;
   const oldScript = path.join(box.root, 'install-old.sh');
   fs.writeFileSync(oldScript, old.stdout.replace('SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"', `SCRIPT_DIR="${ROOT}"`));
   const r = spawnSync('bash', [oldScript], { env: { ...process.env, HOME: box.home }, encoding: 'utf8' });

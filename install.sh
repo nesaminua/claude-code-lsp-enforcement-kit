@@ -22,13 +22,20 @@ cp "$SCRIPT_DIR/rules/lsp-first.md" "$RULES_DIR/"
 echo "[2/4] Copied 10 hooks + lib + 1 rule"
 
 # 3. Merge into settings.json (node for safe JSON manipulation)
-node -e "
+SETTINGS="$SETTINGS" node -e "
 const fs = require('fs');
-const path = '$SETTINGS';
+const path = process.env.SETTINGS;
 
+// A settings.json that does not parse (BOM, comment, trailing comma) is never rewritten:
+// merging into {} would wipe the user's permissions, env and other hooks.
 let settings = {};
-if (fs.existsSync(path)) {
-  try { settings = JSON.parse(fs.readFileSync(path, 'utf8')); } catch {}
+const original = fs.existsSync(path) ? fs.readFileSync(path, 'utf8') : '';
+if (original.trim()) {
+  try { settings = JSON.parse(original); } catch (e) {
+    console.error('settings.json is not valid JSON, not touching it: ' + e.message);
+    console.error('Fix it (or move it away) and re-run the installer.');
+    process.exit(1);
+  }
 }
 
 // Enable plugin
@@ -47,12 +54,14 @@ const preToolUse = [
   { matcher: 'Bash', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/bash-big-read-guard.js' }] },
 ];
 
+// Every LSP provider, standalone or plugin-wrapped (detect-lsp-provider.js getTrackerToolNameRegex).
+const TRACKER = 'node ~/.claude/hooks/lsp-usage-tracker.js';
+const LSP_TOOLS = 'mcp__(plugin_[^_]+_)?(cclsp|serena)__.*';
+const OLD_LSP_TOOLS = 'mcp__cclsp__find_definition|mcp__cclsp__find_references|mcp__cclsp__find_workspace_symbols|mcp__cclsp__find_implementation|mcp__cclsp__get_hover|mcp__cclsp__get_diagnostics|mcp__cclsp__get_incoming_calls|mcp__cclsp__get_outgoing_calls';
+
 const postToolUse = [
-  {
-    matcher: 'mcp__cclsp__find_definition|mcp__cclsp__find_references|mcp__cclsp__find_workspace_symbols|mcp__cclsp__find_implementation|mcp__cclsp__get_hover|mcp__cclsp__get_diagnostics|mcp__cclsp__get_incoming_calls|mcp__cclsp__get_outgoing_calls',
-    hooks: [{ type: 'command', command: 'node ~/.claude/hooks/lsp-usage-tracker.js' }],
-  },
-  { matcher: 'ToolSearch', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/lsp-usage-tracker.js' }] },
+  { matcher: LSP_TOOLS, hooks: [{ type: 'command', command: TRACKER }] },
+  { matcher: 'ToolSearch', hooks: [{ type: 'command', command: TRACKER }] },
   { matcher: 'Read', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/reread-guard.js' }] },
 ];
 
@@ -65,11 +74,19 @@ if (!settings.hooks.PreToolUse) settings.hooks.PreToolUse = [];
 if (!settings.hooks.PostToolUse) settings.hooks.PostToolUse = [];
 if (!settings.hooks.SessionStart) settings.hooks.SessionStart = [];
 
-// Dedupe: skip if the same command is already registered under the same matcher
-// (lsp-usage-tracker.js has two entries since v2.4: the LSP tools and ToolSearch).
+// Before v2.4 the tracker matched standalone cclsp only: widen that entry in place.
+for (const entry of settings.hooks.PostToolUse) {
+  if (entry && entry.matcher === OLD_LSP_TOOLS && (entry.hooks || []).some(h => h && h.command === TRACKER)) {
+    entry.matcher = LSP_TOOLS;
+  }
+}
+
+// Dedupe by command: a kit hook the user moved to another matcher is not added again.
+// The tracker is the one command with two entries (LSP tools, ToolSearch), so it keys on both.
 function hasHook(arr, command, matcher) {
+  const byMatcher = command === TRACKER;
   return arr.some(entry =>
-    (matcher === undefined || entry.matcher === matcher) &&
+    (!byMatcher || entry.matcher === matcher) &&
     entry.hooks && entry.hooks.some(h => h.command === command)
   );
 }
@@ -101,6 +118,11 @@ for (const entry of sessionStart) {
   }
 }
 
+if (original) {
+  const backup = path + '.bak-' + new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
+  fs.writeFileSync(backup, original);
+  console.log('      backup: ' + backup);
+}
 fs.writeFileSync(path, JSON.stringify(settings, null, 2));
 "
 echo "[3/4] settings.json updated (merged, not overwritten)"

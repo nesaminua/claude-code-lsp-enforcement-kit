@@ -20,20 +20,23 @@ function sandbox() {
   return { root, home, tmp, project };
 }
 
-function run(box, hook, input, extraEnv = {}) {
+function run(box, hook, input, extraEnv = {}, spawnCwd = box.project) {
   const res = spawnSync('node', [path.join(HOOKS, hook)], {
     input: JSON.stringify({ session_id: 'test-session', cwd: box.project, ...input }),
-    cwd: box.project,
-    env: { ...process.env, HOME: box.home, USERPROFILE: box.home, TMPDIR: box.tmp, ...extraEnv },
+    cwd: spawnCwd,
+    env: { ...process.env, HOME: box.home, USERPROFILE: box.home, TMPDIR: box.tmp, TEMP: box.tmp, TMP: box.tmp, ...extraEnv },
     encoding: 'utf8',
+    timeout: 10000,
   });
   let json = null;
   try { json = res.stdout.trim() ? JSON.parse(res.stdout.trim()) : null; } catch { json = { unparsed: res.stdout }; }
   return { code: res.status, stdout: res.stdout, stderr: res.stderr, json };
 }
 
-const denied = (r) => r.json?.hookSpecificOutput?.permissionDecision === 'deny' || r.json?.decision === 'block' || r.code === 2;
+// Only the current PreToolUse form counts: top-level `decision: "block"` and exit 2 are deprecated.
+const denied = (r) => r.json?.hookSpecificOutput?.permissionDecision === 'deny';
 const context = (r) => r.json?.hookSpecificOutput?.additionalContext || '';
+const reason = (r) => r.json?.hookSpecificOutput?.permissionDecisionReason || '';
 
 function lines(n) {
   return Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n') + '\n';
@@ -47,4 +50,4 @@ function writeLspFlag(box, flag) {
   fs.writeFileSync(path.join(dir, `lsp-ready-${hash}`), JSON.stringify({ timestamp: Date.now(), ...flag }));
 }
 
-module.exports = { sandbox, run, denied, context, lines, writeLspFlag };
+module.exports = { sandbox, run, denied, context, reason, lines, writeLspFlag };

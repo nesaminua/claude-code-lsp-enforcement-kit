@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { sandbox, run, denied, context, lines, writeLspFlag } = require('./helpers');
+const { sandbox, run, denied, context, reason, lines, writeLspFlag } = require('./helpers');
 
 const grep = (pattern) => ({ tool_name: 'Grep', tool_input: { pattern, path: 'src' } });
 const bash = (command, extra = {}) => ({ tool_name: 'Bash', tool_input: { command }, ...extra });
@@ -45,7 +45,7 @@ test('shell grep for a code symbol is blocked while LSP is unused this session',
   const box = sandbox();
   const r = run(box, 'bash-grep-block.js', bash('grep -rn "handleSubmit" src/'));
   assert.equal(denied(r), true);
-  assert.match(r.json.reason, /ToolSearch\("select:mcp__cclsp__/);
+  assert.match(reason(r), /ToolSearch\("select:mcp__cclsp__/);
 });
 
 test('shell grep for a code symbol only warns once LSP has been used', () => {
@@ -140,7 +140,7 @@ test('shell whole read of a big file refused once, repeat passes', () => {
   fs.writeFileSync(path.join(box.project, 'big.ts'), lines(400));
   const first = run(box, 'bash-big-read-guard.js', bash('cat big.ts'));
   assert.equal(denied(first), true);
-  assert.match(first.json.reason, /400 lines/);
+  assert.match(reason(first), /400 lines/);
   assert.equal(denied(run(box, 'bash-big-read-guard.js', bash('cat big.ts'))), false);
 });
 

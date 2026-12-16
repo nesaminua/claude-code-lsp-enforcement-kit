@@ -4,7 +4,7 @@
 // lsp-first-guard.js — PreToolUse hook (matcher: Grep)
 // Grep on code symbols runs; one nudge per session points at the LSP equivalent for the active provider.
 
-const { buildSuggestion } = require('./lib/detect-lsp-provider');
+const { buildSuggestion, buildPreloadLine } = require('./lib/detect-lsp-provider');
 const { warnOnce, sessionScope } = require('./lib/warn-once');
 
 let raw = '';
@@ -46,30 +46,21 @@ process.stdin.on('end', () => {
   // Mixed alternation (e.g. "theme-init|themeInitScript" or "formatDate|toLocaleDateString|date-fns"):
   // at least one alternative is a non-symbol literal (HTML id, hyphenated string, package name).
   // LSP can't search for literals — allow Grep for multi-string lookup.
-  if (parts.length >= 2 && nonSymbolParts.length > 0) {
-    process.stderr.write(
-      `ℹ️  LSP-FIRST: mixed alternation allowed — ${symbolParts.length} symbol(s) + ${nonSymbolParts.length} literal(s). ` +
-      `Consider LSP for [${symbolParts.join(', ')}] if literals yield nothing.\n`
-    );
-    process.exit(0);
-  }
+  if (parts.length >= 2 && nonSymbolParts.length > 0) process.exit(0);
 
   const suggestions = symbolParts.map(sym => {
     const intent = /^[A-Z]/.test(sym) ? 'symbol_search' : 'references';
     return `  ${sym}:\n${buildSuggestion(sym, intent, '    ')}`;
   }).join('\n');
-
-  process.stderr.write(
-    `\nℹ️  LSP-FIRST: ${symbolParts.length} code symbol(s) in Grep — LSP answers this exactly\n` +
-    `Symbols: ${symbolParts.join(', ')}\nLSP tools:\n${suggestions}\n\n`
-  );
+  const preload = buildPreloadLine('  ');
 
   warnOnce({
     sessionId: sessionScope(data),
     key: 'lsp-first-grep',
     message:
       `LSP-FIRST: Grep pattern contains code symbol(s) [${symbolParts.join(', ')}]. This Grep runs; ` +
-      `for symbols LSP is exact and cheaper (find_references / find_definition / find_workspace_symbols):\n${suggestions}`,
+      `for symbols LSP is exact and cheaper (find_references / find_definition / find_workspace_symbols):\n${suggestions}` +
+      (preload ? `\nIf the LSP tools are deferred, load them with ONE call first:\n${preload}` : ''),
   });
 });
 

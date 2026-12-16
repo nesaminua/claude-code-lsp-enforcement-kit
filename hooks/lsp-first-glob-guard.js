@@ -25,7 +25,7 @@
  *   by extension or concept, not for symbol-based search.
  */
 
-const { buildSuggestion } = require('./lib/detect-lsp-provider');
+const { buildSuggestion, buildPreloadLine } = require('./lib/detect-lsp-provider');
 const { warnOnce, sessionScope } = require('./lib/warn-once');
 
 let raw = '';
@@ -63,25 +63,15 @@ process.stdin.on('end', () => {
     return `  ${sym}:\n${buildSuggestion(sym, intent, '    ')}`;
   }).join('\n');
 
-  const msg =
-    `\nℹ️  LSP-FIRST: Glob pattern contains ${symbolTokens.length} code symbol(s)\n` +
-    `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `Pattern: ${pattern}\n` +
-    `Symbols: ${symbolTokens.join(', ')}\n\n` +
-    `LSP is always connected. Searching files by symbol name is LSP territory:\n` +
-    `${suggestions}\n\n` +
-    `If you need to find files by extension or concept, use lowercase\n` +
-    `(e.g. "*subdomain*", "src/**/*.ts") — those are allowed.\n` +
-    `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
-
-  process.stderr.write(msg);
+  const preload = buildPreloadLine('  ');
 
   warnOnce({
     sessionId: sessionScope(data),
     key: 'lsp-first-glob',
     message:
       `LSP-FIRST: Glob pattern "${pattern}" contains code symbol(s) [${symbolTokens.join(', ')}]. This Glob runs; ` +
-      `symbol lookups belong to LSP (find_workspace_symbols):\n${suggestions}`,
+      `symbol lookups belong to LSP (find_workspace_symbols):\n${suggestions}` +
+      (preload ? `\nIf the LSP tools are deferred, load them with ONE call first:\n${preload}` : ''),
   });
 });
 

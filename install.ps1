@@ -14,8 +14,11 @@
 
 .EXAMPLE
     pwsh ./install.ps1
-    powershell -ExecutionPolicy Bypass -File ./install.ps1
 #>
+
+# Windows PowerShell 5.1 has no ConvertFrom-Json -AsHashtable; it used to fall into the catch
+# below and overwrite settings.json with the kit entries only.
+#Requires -Version 7
 
 [CmdletBinding()]
 param()
@@ -56,18 +59,21 @@ Write-Host '[2/4] Copied 10 hooks + lib + 1 rule'
 # 3. Merge into settings.json
 # PowerShell's ConvertFrom-Json returns PSCustomObject; we use hashtables
 # for idempotent mutation, then re-serialise.
+# A settings.json that does not parse is never rewritten: merging into @{} would wipe the
+# user's permissions, env and other hooks.
 function Read-JsonFile {
     param([string]$Path)
     if (-not (Test-Path $Path)) { return @{} }
+    $raw = Get-Content -Path $Path -Raw -ErrorAction Stop
+    if ([string]::IsNullOrWhiteSpace($raw)) { return @{} }
     try {
-        $raw = Get-Content -Path $Path -Raw -ErrorAction Stop
-        if ([string]::IsNullOrWhiteSpace($raw)) { return @{} }
         $obj = $raw | ConvertFrom-Json -AsHashtable -ErrorAction Stop
-        if ($null -eq $obj) { return @{} }
-        return $obj
     } catch {
-        return @{}
+        Write-Error "settings.json is not valid JSON, not touching it: $($_.Exception.Message). Fix it (or move it away) and re-run the installer."
+        exit 1
     }
+    if ($null -eq $obj) { return @{} }
+    return $obj
 }
 
 function Ensure-Key {
@@ -75,11 +81,16 @@ function Ensure-Key {
     if (-not $Table.ContainsKey($Key)) { $Table[$Key] = $Default }
 }
 
-# Same matcher + same command = already registered (lsp-usage-tracker.js has two entries since v2.4).
+$Tracker     = 'node ~/.claude/hooks/lsp-usage-tracker.js'
+$LspTools    = 'mcp__(plugin_[^_]+_)?(cclsp|serena)__.*'
+$OldLspTools = 'mcp__cclsp__find_definition|mcp__cclsp__find_references|mcp__cclsp__find_workspace_symbols|mcp__cclsp__find_implementation|mcp__cclsp__get_hover|mcp__cclsp__get_diagnostics|mcp__cclsp__get_incoming_calls|mcp__cclsp__get_outgoing_calls'
+
+# Dedupe by command: a kit hook the user moved to another matcher is not added again.
+# The tracker is the one command with two entries (LSP tools, ToolSearch), so it keys on both.
 function Has-HookCommand {
     param([array]$Array, [string]$Command, [string]$Matcher)
     foreach ($entry in $Array) {
-        if ($Matcher -and $entry -and $entry.matcher -ne $Matcher) { continue }
+        if ($Command -ceq $Tracker -and $entry -and $entry.matcher -cne $Matcher) { continue }
         if ($entry -and $entry.hooks) {
             foreach ($h in $entry.hooks) {
                 if ($h.command -eq $Command) { return $true }
@@ -112,11 +123,8 @@ $preToolUse = @(
 )
 
 $postToolUse = @(
-    @{
-        matcher = 'mcp__cclsp__find_definition|mcp__cclsp__find_references|mcp__cclsp__find_workspace_symbols|mcp__cclsp__find_implementation|mcp__cclsp__get_hover|mcp__cclsp__get_diagnostics|mcp__cclsp__get_incoming_calls|mcp__cclsp__get_outgoing_calls'
-        hooks   = @(@{ type = 'command'; command = 'node ~/.claude/hooks/lsp-usage-tracker.js' })
-    },
-    @{ matcher = 'ToolSearch'; hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/lsp-usage-tracker.js' }) },
+    @{ matcher = $LspTools;    hooks = @(@{ type = 'command'; command = $Tracker }) },
+    @{ matcher = 'ToolSearch'; hooks = @(@{ type = 'command'; command = $Tracker }) },
     @{ matcher = 'Read';       hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/reread-guard.js' }) }
 )
 
@@ -131,6 +139,13 @@ foreach ($entry in $settings.hooks.SessionStart) {
         foreach ($h in $entry.hooks) {
             if ($h.command -eq $sessionStart[0].hooks[0].command) { $entry.Remove('matcher'); break }
         }
+    }
+}
+
+# Before v2.4 the tracker matched standalone cclsp only: widen that entry in place.
+foreach ($entry in $settings.hooks.PostToolUse) {
+    if ($entry -and $entry.matcher -ceq $OldLspTools -and ($entry.hooks | Where-Object { $_.command -ceq $Tracker })) {
+        $entry.matcher = $LspTools
     }
 }
 
@@ -152,6 +167,11 @@ foreach ($entry in $sessionStart) {
     }
 }
 
+if (Test-Path $Settings) {
+    $backup = "$Settings.bak-$(Get-Date -Format 'yyyyMMddTHHmmss')"
+    Copy-Item -Path $Settings -Destination $backup
+    Write-Host "      backup: $backup"
+}
 $settings | ConvertTo-Json -Depth 10 | Set-Content -Path $Settings -Encoding UTF8
 Write-Host '[3/4] settings.json updated (merged, not overwritten)'
 

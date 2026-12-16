@@ -5,23 +5,16 @@
 // A Read whose content is already in the context, unchanged, is pure context growth: in 40
 // sessions 246 of 710 Reads were such repeats. PostToolUse records what was read; PreToolUse
 // refuses the same file + range while its mtime and size are unchanged. Refused once only:
-// the identical Read right after a refusal passes. Fail-open.
+// the identical Read right after a refusal passes. lsp-session-reset.js drops the ledger when
+// the context is compacted, since the content is then no longer there. Fail-open.
 
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { sessionScope } = require('./lib/warn-once');
-
-function ledgerPath(scope) {
-  return path.join(os.tmpdir(), `claude-reread-${String(scope).replace(/[^\w.-]/g, '_')}.json`);
-}
-
-function readLedger(file) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; }
-}
+const { stateDir, safeName, readJson, writePrivate } = require('./lib/state');
 
 function stamp(filePath) {
-  try { const s = fs.statSync(filePath); return `${s.mtimeMs}:${s.size}`; } catch { return null; }
+  try { const s = fs.statSync(filePath); return s.isFile() ? `${s.mtimeMs}:${s.size}` : null; } catch { return null; }
 }
 
 function handle(data) {
@@ -32,10 +25,10 @@ function handle(data) {
   const now = stamp(filePath);
   if (!now) return;
   const key = JSON.stringify([filePath, input.offset ?? null, input.limit ?? null, input.pages ?? null]);
-  const file = ledgerPath(sessionScope(data));
-  const ledger = readLedger(file);
+  const file = path.join(stateDir('reread'), `${safeName(sessionScope(data))}.json`);
+  const ledger = readJson(file);
   const entry = ledger[key];
-  const save = (value) => { try { fs.writeFileSync(file, JSON.stringify({ ...ledger, [key]: value })); } catch { /* one reread gets through */ } };
+  const save = (value) => { try { writePrivate(file, JSON.stringify({ ...ledger, [key]: value })); } catch { /* one reread gets through */ } };
 
   if (data.hook_event_name === 'PostToolUse') { save({ stamp: now, at: Date.now() }); return; }
   if (!entry || entry.stamp !== now) return;

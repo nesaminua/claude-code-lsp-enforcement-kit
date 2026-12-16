@@ -12,28 +12,8 @@
  * Serena, ...) via ./lib/detect-lsp-provider.js — not hardcoded to cclsp.
  */
 
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-const crypto = require('crypto');
 const { isLspProviderTool } = require('./lib/detect-lsp-provider');
-
-const STATE_DIR = path.join(os.homedir(), '.claude', 'state');
-
-function getFlagPath() {
-  const cwd = process.cwd();
-  const hash = crypto.createHash('md5').update(cwd).digest('hex').slice(0, 12);
-  return path.join(STATE_DIR, `lsp-ready-${hash}`);
-}
-
-function readFlag(fp) {
-  try {
-    if (!fs.existsSync(fp)) return null;
-    const d = JSON.parse(fs.readFileSync(fp, 'utf8'));
-    if (Date.now() - (d.timestamp || 0) > 24 * 60 * 60 * 1000) return null;
-    return d;
-  } catch { return null; }
-}
+const { readFlag, writeFlag, emptyFlag } = require('./lib/lsp-flag');
 
 // cclsp-specific upstream bug (ktnyt/cclsp#43). Serena has its own LSP
 // wrapper and doesn't hit this class of error — skip the hint for non-cclsp.
@@ -59,16 +39,11 @@ function isAnyError(resp) {
 
 // With deferred MCP tools, a ToolSearch that loads LSP schemas is the step bash-grep-block.js
 // asks for; once it ran, LSP is reachable and the grep block turns into a one-time warning.
+// Only the response counts: a query naming a tool that does not exist loads nothing.
 function recordToolsLoaded(data) {
-  const text = JSON.stringify([data.tool_input || {}, data.tool_response || {}]);
-  const names = text.match(/mcp__[\w-]+__[\w-]+/g) || [];
+  const names = JSON.stringify(data.tool_response || {}).match(/mcp__[\w-]+__[\w-]+/g) || [];
   if (!names.some(isLspProviderTool)) return;
-  if (!fs.existsSync(STATE_DIR)) fs.mkdirSync(STATE_DIR, { recursive: true });
-  const flagPath = getFlagPath();
-  const existing = readFlag(flagPath) || {
-    cwd: process.cwd(), warmup_done: false, nav_count: 0, read_count: 0, read_files: [],
-  };
-  fs.writeFileSync(flagPath, JSON.stringify({ ...existing, tools_loaded: true, timestamp: Date.now() }));
+  writeFlag(data, { ...(readFlag(data) || emptyFlag(data)), tools_loaded: true });
 }
 
 let raw = '';
@@ -84,7 +59,7 @@ process.stdin.on('end', () => {
     const resp = data.tool_response || data.result || {};
 
     // Cold-start hint only for cclsp (upstream bug)
-    if (toolName.startsWith('mcp__cclsp__') && isColdStartError(resp)) {
+    if (toolName.includes('cclsp__') && isColdStartError(resp)) {
       const isSymbolSearch = toolName.includes('find_workspace_symbols');
       console.log(JSON.stringify({ systemMessage:
         `⚠️ cclsp "No Project" error (known upstream bug ktnyt/cclsp#43)\n\n` +
@@ -97,22 +72,11 @@ process.stdin.on('end', () => {
 
     if (isAnyError(resp)) process.exit(0);
 
-    if (!fs.existsSync(STATE_DIR)) fs.mkdirSync(STATE_DIR, { recursive: true });
-    const flagPath = getFlagPath();
-    const existing = readFlag(flagPath) || {
-      cwd: process.cwd(), warmup_done: false, nav_count: 0, read_count: 0, read_files: [],
-    };
-
-    if (!existing.warmup_done) {
-      existing.warmup_done = true;
-      existing.cold_start_retries = 0;
-    } else {
-      existing.nav_count = (existing.nav_count || 0) + 1;
-    }
-
-    existing.timestamp = Date.now();
-    existing.last_tool = toolName;
-    fs.writeFileSync(flagPath, JSON.stringify(existing));
-  } catch {}
+    const existing = readFlag(data) || emptyFlag(data);
+    const next = existing.warmup_done
+      ? { ...existing, nav_count: (existing.nav_count || 0) + 1 }
+      : { ...existing, warmup_done: true, cold_start_retries: 0 };
+    writeFlag(data, { ...next, last_tool: toolName });
+  } catch { /* a tracker failure only delays the unlock */ }
   process.exit(0);
 });

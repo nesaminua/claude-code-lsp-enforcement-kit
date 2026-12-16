@@ -4,36 +4,52 @@
 // bash-big-read-guard.js — PreToolUse hook (matcher: Bash)
 // The shell twin of big-read-guard.js: a text file over 300 lines read whole through the shell
 // (cat/bat/nl/less/more, head/tail past 300 lines or `-n +K`, sed -n to $ or wider than 300
-// lines) is refused once per file and session. A range (`sed -n 10,80p`, `head -40`), a pipe
-// (`cat f | grep x`) and a small file pass, and so does the same command repeated. Fail-open.
+// lines) is refused once per file and session scope. A range (`sed -n 10,80p`, `head -40`), a
+// pipe (`cat f | grep x`), a copy (`cat f > g`), quoted text and small files pass, and so does
+// the same command repeated. Known blind spots (cost tokens, never a false refusal): env
+// prefixes (`LC_ALL=C cat f`), `$(cat f)`, multi-range sed scripts. Fail-open.
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const big = require('./lib/big-file');
+const { sessionScope } = require('./lib/warn-once');
 
 const WHOLE_READER = /^(?:sudo\s+)?(?:cat|bat|nl|less|more|head|tail|sed\s+-n)\b/;
 
-// Heredoc bodies are data, not commands: drop every line after `<<WORD` up to WORD.
+// Heredoc bodies are data: drop the lines after `<<WORD` up to WORD. `<<<` (here-string) and
+// `1 << 3` (arithmetic) open no body.
 function stripHeredocs(cmd) {
   const out = [];
   let end = null;
   for (const line of cmd.split('\n')) {
     if (end) { if (line.trim() === end) end = null; continue; }
     out.push(line);
-    const m = /<<-?\s*['"]?(\w+)['"]?/.exec(line);
+    const m = /(?<!<)<<-?(?!<)\s*['"]?([A-Za-z_]\w*)['"]?/.exec(line);
     if (m) end = m[1];
   }
   return out.join('\n');
 }
 
-const splitCommands = (shell) => shell.split(/\n|&&|\|\||;/).map((s) => s.trim()).filter(Boolean);
-
-// `cat > f.ts <<EOF` writes f.ts; a redirect destination is never the thing being read.
-function redirectTargets(segment) {
-  return (segment.match(/(?:^|[^&\d>=])>{1,2}\s*([^\s;|&<>()]+)/g) || [])
-    .map((m) => m.replace(/^[^>]*>{1,2}\s*/, '').replace(/^['"]|['"]$/g, ''));
+// Split on ; && || and newlines outside quotes. A segment with an unquoted `|` is a pipe.
+function segments(shell) {
+  const out = [];
+  let cur = '', quote = null, piped = false;
+  const flush = () => { if (cur.trim()) out.push({ text: cur.trim(), piped }); cur = ''; piped = false; };
+  for (let i = 0; i < shell.length; i++) {
+    const c = shell[i], two = shell.slice(i, i + 2);
+    if (quote) { cur += c; if (c === quote) quote = null; else if (c === '\\' && quote === '"') cur += shell[++i] || ''; continue; }
+    if (c === '"' || c === "'") { quote = c; cur += c; continue; }
+    if (two === '&&' || two === '||') { flush(); i++; continue; }
+    if (c === ';' || c === '\n') { flush(); continue; }
+    if (c === '|') piped = true;
+    cur += c;
+  }
+  flush();
+  return out;
 }
+
+const writesOutput = (text) => /(?:^|[^&\d>=<])>{1,2}\s*(?!\/dev\/null\b)(?!&)\S/.test(text.replace(/"[^"]*"|'[^']*'/g, ''));
 
 const pathTokens = (segment) => (segment.match(/"[^"]*"|'[^']*'|[\w@./~*?[\]${}+-]+/g) || [])
   .map((t) => t.replace(/^(["'])([\s\S]*)\1$/, '$2'));
@@ -51,37 +67,40 @@ function wholeRead(command) {
   return true;
 }
 
-function findBigRead(cmd, cwd, sessionId) {
+function bigReads(cmd, cwd, scope) {
   let dir = cwd;
-  for (const command of splitCommands(stripHeredocs(cmd))) {
-    const cd = /^cd\s+(?:"([^"]+)"|'([^']+)'|(\S+))$/.exec(command);
+  const hits = [];
+  for (const { text, piped } of segments(stripHeredocs(cmd))) {
+    const cd = /^cd\s+(?:"([^"]+)"|'([^']+)'|(\S+))$/.exec(text);
     if (cd) { dir = path.resolve(dir, home(cd[1] || cd[2] || cd[3])); continue; }
-    if (command.includes('|') || !WHOLE_READER.test(command) || !wholeRead(command)) continue;
-    const written = redirectTargets(command);
-    const args = pathTokens(command).slice(1).filter((t) => !t.startsWith('-') && !t.startsWith('+') && !written.includes(t));
-    for (const token of args) {
-      if (/[$*?]/.test(token)) continue;
+    if (piped || writesOutput(text) || !WHOLE_READER.test(text) || !wholeRead(text)) continue;
+    for (const token of pathTokens(text).slice(1)) {
+      if (/^[-+]/.test(token) || /[$*?]/.test(token)) continue;
       const file = path.resolve(dir, home(token));
-      let lines = 0;
-      try { if (fs.statSync(file).isFile()) lines = big.lineCount(file); } catch { continue; }
-      if (lines > big.MAX_LINES && big.firstAsk('bash', sessionId, file)) return { file, lines };
+      const count = big.lineCount(file);
+      if (count.lines > big.MAX_LINES) hits.push({ file, count });
     }
   }
-  return null;
+  // Every big file of the command is refused together, so the identical repeat passes whole.
+  return hits.filter((h) => big.firstAsk('bash', scope, h.file));
 }
 
 function main(data) {
   if (data.tool_name !== 'Bash') return;
   const cmd = String(data.tool_input?.command ?? '');
   if (!cmd) return;
-  const hit = findBigRead(cmd, data.cwd || process.cwd(), data.session_id || '');
-  if (!hit) return;
+  const hits = bigReads(cmd, data.cwd || process.cwd(), sessionScope(data));
+  if (!hits.length) return;
+  const what = hits.map((h) => `${path.basename(h.file)} is ${big.describe(h.count)}`).join('; ');
   fs.writeSync(1, JSON.stringify({
-    decision: 'block',
-    reason: `BIG READ: ${path.basename(hit.file)} is ${hit.lines} lines (${big.tokensOf(hit.lines)}), read whole through the shell. ` +
-      big.howToFind(hit.file) +
-      `Then read a range: Read(file_path: "${hit.file}", offset: …, limit: 30-80), sed -n 'A,Bp', or pipe into grep. ` +
-      'Truly need the whole file → repeat the same command once; it passes.',
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: `BIG READ: ${what}, read whole through the shell. ` +
+        hits.map((h) => big.howToFind(h.file)).join('') +
+        'Then read a range: Read with offset/limit (30-80 lines), sed -n \'A,Bp\', or pipe into grep. ' +
+        'Truly need the whole file → repeat the same command once; it passes.',
+    },
   }));
 }
 

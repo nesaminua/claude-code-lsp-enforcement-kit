@@ -6,24 +6,33 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 
 ## [2.4.0] — 2026-12-16
 
-Months of daily use showed the hard blocks cost more than they saved: a blocked call burns a whole turn at full context, about 10x the Read it protected. v2.4 keeps one block and makes everything else a one-time hint or a refuse-once.
+Months of daily use showed the hard blocks cost more than they saved: a blocked call burns a whole turn at full context, about 10x the Read it protected. v2.4 keeps one block on the grep path (and the delegation block for forced explorers and worktree agents) and makes everything else a one-time hint or a refuse-once.
 
 ### Changed
-- **`lsp-first-guard.js`, `lsp-first-glob-guard.js`** no longer block. The Grep or Glob runs; the LSP suggestion reaches Claude once per session as `additionalContext` (new `hooks/lib/warn-once.js`). A mixed alternation (`theme-init|themeInitScript`) passes without a hint.
-- **`lsp-first-read-guard.js`** Gates 1, 4 and 5 nudge once per session instead of exiting 2. A whole Read of a file over 200 lines (or 512 KB) gets a user-visible size warning.
-- **`bash-grep-block.js`** blocks a code-symbol grep only until the session's first successful LSP call or a ToolSearch that loaded the LSP tools; after that it hints once per session. Subagents are never blocked (they have no ToolSearch).
-- **`lsp-usage-tracker.js`** also runs on `ToolSearch` and records `tools_loaded` when LSP schemas were loaded.
-- **Installers** dedupe hook entries by matcher + command, so an upgrade adds the second `lsp-usage-tracker.js` entry. `scripts/lsp-status.sh` checks all 10 hooks.
+- **`lsp-first-guard.js`, `lsp-first-glob-guard.js`** no longer block. The Grep or Glob runs; the LSP suggestion and the ToolSearch preload reach Claude once per session as `additionalContext` (new `hooks/lib/warn-once.js`). A mixed alternation (`theme-init|themeInitScript`) passes without a hint.
+- **`lsp-first-read-guard.js`** Gates 1, 4 and 5 nudge once per session instead of exiting 2. Its size warning is gone: whole Reads of big files belong to `big-read-guard.js`.
+- **`bash-grep-block.js`** blocks a code-symbol grep only until the session's first successful LSP call or a ToolSearch that loaded the LSP tools, and at most twice per session; after that it hints once per session. Never blocks subagents (no ToolSearch) or machines with no LSP provider detected.
+- **`lsp-usage-tracker.js`** also runs on `ToolSearch` and records `tools_loaded` when the response holds LSP schemas. Its matcher now covers Serena and plugin-wrapped cclsp (`mcp__(plugin_[^_]+_)?(cclsp|serena)__.*`); before, only standalone cclsp calls unlocked the gates. Upgrades widen the old matcher in place.
+- **`lsp-session-reset.js`** clears the LSP state on `startup` and `clear` only. On `compact` it keeps it and drops the session's re-read ledger and hints; `resume` keeps everything. Every start prunes hook state older than a day.
+- **One LSP state helper** (`hooks/lib/lsp-flag.js`) keyed by the session cwd from the hook input. Four hooks used to hash the process cwd or the input cwd each their own way, so a `cd` in the session could unlock or re-lock the wrong project.
+- **Refusals use `permissionDecision: "deny"`.** The top-level `decision: "block"` is deprecated for PreToolUse; `buildStructuredBlockResponse` now returns the deny form plus its metadata.
+- **Installers** dedupe by command (a hook you moved to another matcher is not added twice); the tracker, the one command with two entries, dedupes by matcher + command. `scripts/lsp-status.sh` checks all 10 hooks.
 
 ### Added
-- **`big-read-guard.js`** (PreToolUse `Read`): the first whole Read of a text file over 300 lines is refused with how to find the part; the same Read repeated passes.
+- **`big-read-guard.js`** (PreToolUse `Read`): the first whole Read of a text file over 300 lines is refused with how to find the part; the same Read repeated passes. Per session and per subagent.
 - **`reread-guard.js`** (PreToolUse + PostToolUse `Read`): a Read of the same file and range while the file is unchanged is refused once.
-- **`bash-big-read-guard.js`** (PreToolUse `Bash`): the shell twin of `big-read-guard.js` for `cat`, `head`/`tail` past 300 lines, `sed -n` to `$`. Ranges, pipes and heredoc writes pass.
+- **`bash-big-read-guard.js`** (PreToolUse `Bash`): the shell twin of `big-read-guard.js` for `cat`, `head`/`tail` past 300 lines, `sed -n` to `$`. Ranges, pipes, copies, quoted text and heredoc writes pass; several big files are refused in one go.
 - **Deferred MCP tools:** hints and the grep block carry a `ToolSearch("select:mcp__cclsp__...")` preload line (`buildPreloadLine` in `detect-lsp-provider.js`), because a suggestion naming a deferred tool is uncallable.
-- **Tests:** `node --test` (21 tests: hook behaviour, installer fresh / re-run / upgrade from v2.3.3).
+- **Tests:** `node --test`, 46 tests, no dependencies.
+
+### Security
+- **Installers never wipe `settings.json`.** Both used to merge into `{}` when the file did not parse (BOM, comment, trailing comma), and `install.ps1` did so on every run under Windows PowerShell 5.1, which has no `-AsHashtable`: permissions, env and other hooks were lost. Now a file that does not parse is left untouched and the installer exits 1; a valid one is copied to `settings.json.bak-<timestamp>` first; `install.ps1` requires PowerShell 7.
+- **Hook state is private:** under `~/.claude/state/` with 0600 files, not in the shared tmp dir (on Linux `/tmp` exposed the paths of every file a session read).
+- **Bounded reads:** line counting stops at 4 MB and never opens FIFOs or devices (a FIFO used to hang the hook, `/dev/zero` grew it past 1 GB).
+- **Suggested commands single-quote the file path**, so a file named `$(...)` stays a name if the model copies the command.
 
 ### Fixed
-- **`lsp-pre-delegation.js`** non-blocking branch emitted `decision: "warn"`, a value Claude Code does not know, so the message was dropped. It now uses `additionalContext`.
+- **`lsp-pre-delegation.js`** non-blocking branch emitted `decision: "warn"`, a value Claude Code does not know, so the message was dropped. It now uses `additionalContext`, once per session.
 - **README manual setup** did not copy `hooks/lib/`, so every hook failed on `require('./lib/...')`. The verify step named `~/.claude/scripts/lsp-status.sh`, which the installer never creates.
 
 ## [2.3.3] — 2026-11-25

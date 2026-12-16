@@ -3,6 +3,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { warnOnce, sessionScope } = require('./lib/warn-once');
 
 const FORCE_LSP_CONTEXT_AGENTS = [
   'backend-explorer', 'frontend-explorer', 'db-explorer',
@@ -110,11 +111,12 @@ process.stdin.on('end', () => {
 
   // Until v2.4 the non-blocking branch sent `decision: "warn"`, a value the hook runner does
   // not know: the JSON was dropped and the reason reached neither the model nor the user.
-  // additionalContext is the documented non-blocking channel to the model.
-  console.log(JSON.stringify(blocking
-    ? { decision: 'block', reason: message }
-    : {
-        systemMessage: 'LSP PRE-DELEGATION: implement agent spawned without "## LSP CONTEXT".',
-        hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: message },
-      }));
+  // additionalContext is the documented non-blocking channel; it comes once per session.
+  if (!blocking) {
+    warnOnce({ sessionId: sessionScope(data), key: 'pre-delegation', message });
+    return;
+  }
+  console.log(JSON.stringify({
+    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: message },
+  }));
 });

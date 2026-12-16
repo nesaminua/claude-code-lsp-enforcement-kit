@@ -5,24 +5,22 @@
 // grep/rg/ag/ack with code symbols over code paths. BLOCKS only while LSP is not ready this
 // session (no successful LSP call, no ToolSearch that loaded the LSP tools): the fix is one call.
 // Once LSP is ready it WARNS once per session: 244 blocks in 5 days of telemetry, each
-// block + retry cost more than the grep it prevented. Subagents are never blocked, they have
-// no ToolSearch to run. Allows silently: git grep, non-code paths, non-code file types.
+// block + retry cost more than the grep it prevented. At most 2 refusals per session.
+// Allows silently: git grep, non-code paths, non-code file types.
 
 const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const crypto = require('crypto');
-const { buildSuggestion, buildPreloadLine, buildStructuredBlockResponse } = require('./lib/detect-lsp-provider');
-const { warnOnce, sessionScope } = require('./lib/warn-once');
+const { buildSuggestion, buildPreloadLine, buildStructuredBlockResponse, detectProviders } = require('./lib/detect-lsp-provider');
+const { warnOnce, sessionScope, bump } = require('./lib/warn-once');
+const { lspReady } = require('./lib/lsp-flag');
 
-// Same flag lsp-usage-tracker.js writes and lsp-session-reset.js clears at session start.
-function lspReady() {
-  const hash = crypto.createHash('md5').update(process.cwd()).digest('hex').slice(0, 12);
-  try {
-    const flag = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'state', `lsp-ready-${hash}`), 'utf8'));
-    if (Date.now() - (flag.timestamp || 0) > 24 * 60 * 60 * 1000) return false;
-    return Boolean(flag.warmup_done || flag.tools_loaded);
-  } catch { return false; }
+// The block exists to make the one-call fix happen. It never applies when there is nothing to
+// call (no provider detected, a subagent without ToolSearch), and after two refusals in a
+// session it gives way: an LSP server that keeps erroring must not cost a turn per grep.
+const MAX_REFUSALS = 2;
+
+function mayBlock(data) {
+  if (data.agent_id || lspReady(data) || detectProviders().length === 0) return false;
+  return bump(sessionScope(data), 'bash-grep-refusals') <= MAX_REFUSALS;
 }
 
 // Zero-width / formatting chars that would split tokens invisibly and
@@ -125,18 +123,19 @@ process.stdin.on('end', () => {
     return `  ${sym}:\n${buildSuggestion(sym, intent, '    ')}`;
   }).join('\n');
 
-  if (data.agent_id || lspReady()) {
+  const preload = buildPreloadLine('  ');
+  const preloadHint = preload ? `\nIf the LSP tools are deferred, load them with ONE call first:\n${preload}` : '';
+  if (!mayBlock(data)) {
     warnOnce({
       sessionId: sessionScope(data),
       key: 'bash-grep-symbols',
       message:
         `LSP-FIRST: grep pattern contains code symbol(s) [${symbols.join(', ')}]. This grep runs; ` +
-        `for symbols LSP is exact and cheaper:\n${suggestions}`,
+        `for symbols LSP is exact and cheaper:\n${suggestions}${preloadHint}`,
     });
     process.exit(0);
   }
 
-  const preload = buildPreloadLine('  ');
   const intent = /^[A-Z]/.test(symbols[0]) ? 'symbol_search' : 'references';
   fs.writeSync(1, JSON.stringify(buildStructuredBlockResponse({
     hook: 'bash-grep-block',
@@ -144,7 +143,7 @@ process.stdin.on('end', () => {
     intent,
     reason:
       `LSP-FIRST: grep for code symbol(s) [${symbols.join(', ')}] before any LSP call this session. Use LSP:\n${suggestions}` +
-      (preload ? `\nIf the LSP tools are deferred, load them with ONE call first:\n${preload}` : '') +
+      preloadHint +
       '\nAfter the first LSP call this block becomes a one-time warning. Plain text search is not blocked.',
   })));
   process.exit(0);

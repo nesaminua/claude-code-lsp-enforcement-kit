@@ -53,7 +53,7 @@ No generic advice. Every message is parametrized by the actual file or symbol Cl
 
 ## What changed in v2.4: refuse once, then trust
 
-v1-v2.3 blocked hard. After months of daily use the blocks turned out to cost more than they saved: a blocked call burns a whole turn at full context, about 10x the Read it was protecting. So v2.4 keeps exactly one hard block and turns everything else into one nudge per session or a refuse-once:
+v1-v2.3 blocked hard. After months of daily use the blocks turned out to cost more than they saved: a blocked call burns a whole turn at full context, about 10x the Read it was protecting. So v2.4 keeps one hard block on the grep path (plus the agent-delegation block for forced explorers and worktree agents) and turns everything else into one nudge per session or a refuse-once:
 
 | Hook | v2.3 | v2.4 |
 |------|------|------|
@@ -65,9 +65,11 @@ v1-v2.3 blocked hard. After months of daily use the blocks turned out to cost mo
 | `cat` / `head -500` / `sed -n 1,$p` of a file over 300 lines | — | refused once; ranges (`sed -n 10,80p`, `head -40`) and pipes always pass |
 | Agent spawned without `## LSP CONTEXT` (non-forced) | `decision: "warn"`, silently dropped by Claude Code | delivered as `additionalContext` |
 
-The one block that stayed is the case where the fix costs exactly one call. Subagents are never blocked by it: they cannot run ToolSearch.
+The grep block stayed because its fix costs exactly one call. It never applies where that call is impossible: subagents (no ToolSearch), and machines with no LSP provider detected. It refuses at most twice per session, so an LSP server that keeps erroring costs two turns, not one per grep.
 
-**Deferred MCP tools.** When Claude Code defers MCP tools (tool search), `mcp__cclsp__*` is listed but not callable until ToolSearch loads its schema. A hint that names an uncallable tool is ignored and the model quietly greps. Every hint and block now carries the one-line preload, for example `ToolSearch("select:mcp__cclsp__find_workspace_symbols,mcp__cclsp__find_references,...")`.
+**Deferred MCP tools.** When Claude Code defers MCP tools (tool search), `mcp__cclsp__*` is listed but not callable until ToolSearch loads its schema. A hint that names an uncallable tool is ignored and the model quietly greps. The Grep, Glob and Bash hints, the Gate 1 warmup nudge and the grep block now carry the one-line preload, for example `ToolSearch("select:mcp__cclsp__find_workspace_symbols,mcp__cclsp__find_references,...")`.
+
+**State is private.** Hint markers, the re-read ledger and refuse-once markers live under `~/.claude/state/` with 0600 files (never the shared `/tmp`), and `lsp-session-reset.js` deletes anything older than a day.
 
 ---
 
@@ -267,7 +269,7 @@ The guard parses the glob pattern, extracts alphabetic tokens, and nudges once p
 
 **Hook type:** PreToolUse | **Matcher:** `Bash`
 
-Same detection logic, but for `Bash(grep "UserService" src/)`, `Bash(rg handleSubmit)`, etc. This is the one hook that still blocks: a code-symbol grep over code paths is refused **until the session's first successful LSP call, or a ToolSearch that loaded the LSP tools**. The block names the exact LSP call and, for deferred tools, the ToolSearch preload. After that the grep runs with a hint once per session. Subagents get only the hint, never the block.
+Same detection logic, but for `Bash(grep "UserService" src/)`, `Bash(rg handleSubmit)`, etc. This is the one hook that still blocks: a code-symbol grep over code paths is refused **until the session's first successful LSP call, or a ToolSearch that loaded the LSP tools**. The block names the exact LSP call and, for deferred tools, the ToolSearch preload. After that the grep runs with a hint once per session. Subagents, machines with no detected LSP provider, and a session that was already refused twice get only the hint.
 
 Allows silently: `git grep` (history search), non-code paths, non-code file type filters, patterns without code symbols.
 
@@ -356,7 +358,7 @@ Agent({
 |------|--------|-------------|
 | Force | `frontend-explorer`, `backend-explorer`, `db-explorer` | Always BLOCK without LSP context |
 | Worktree | Worktree-isolated agents | BLOCK without LSP context |
-| Standard | Implementation agents during the implement phase | nudge via `additionalContext` (before v2.4 this was a `decision: "warn"` that Claude Code dropped) |
+| Standard | Implementation agents during the implement phase | nudge via `additionalContext`, once per session (before v2.4 this was a `decision: "warn"` that Claude Code dropped) |
 | Exempt | Reviewers, testers, planners, auditors | Never enforced (read-only) |
 
 ### 6. `lsp-session-reset.js` — Stale State Wiper
@@ -365,7 +367,7 @@ Agent({
 
 The Read guard's state file (`~/.claude/state/lsp-ready-<cwd-hash>`) has a 24-hour expiry. Without this hook, a new session inherits yesterday's `nav_count` — and if that count was ≥ 2, the guard is permanently in **surgical mode** for today's session: unlimited Reads with zero LSP calls required. A full bypass of the enforcement chain.
 
-This hook runs once on session start and deletes the state file for the current cwd. The next code Read gets the Gate 1 warmup nudge again, and a code-symbol grep in Bash is blocked again until the first LSP call. After warmup, the standard progression kicks in (Gate 2 → 3 → 4 → 5) until real LSP navigation calls turn on surgical mode.
+On a fresh start (`startup`, `clear`) this hook deletes the state file for the session's cwd. The next code Read gets the Gate 1 warmup nudge again, and a code-symbol grep in Bash is blocked again until the first LSP call. On `compact` the LSP state stays (LSP really was used), but the session's re-read ledger and one-time hints are dropped, since the context they assumed was summarized away. `resume` keeps everything. Every start also prunes hook state older than a day. After warmup, the standard progression kicks in (Gate 2 → 3 → 4 → 5) until real LSP navigation calls turn on surgical mode.
 
 **Session lifecycle with reset:**
 ```
@@ -386,9 +388,9 @@ Session start
 
 ### 7. `lsp-usage-tracker.js` — State Tracker
 
-**Hook type:** PostToolUse | **Matcher:** all `mcp__cclsp__*` tools, and `ToolSearch`
+**Hook type:** PostToolUse | **Matcher:** every cclsp or Serena tool, standalone or plugin-wrapped (`mcp__(plugin_[^_]+_)?(cclsp|serena)__.*`), and `ToolSearch`
 
-Tracks successful LSP calls in a per-project state file. Other hooks read this state to make gate decisions. A `ToolSearch` that loaded LSP tool schemas sets `tools_loaded: true`, which lifts the Bash grep block.
+Tracks successful LSP calls in a per-project state file. Other hooks read this state to make gate decisions. A `ToolSearch` whose response holds LSP tool schemas sets `tools_loaded: true`, which lifts the Bash grep block.
 
 **State file:** `~/.claude/state/lsp-ready-<md5-hash-of-cwd>`
 
@@ -418,13 +420,13 @@ An advisory version of this ("prefer offset/limit") was followed 3 times out of 
 
 **Hook type:** PreToolUse + PostToolUse | **Matcher:** `Read`
 
-PostToolUse records every Read (file, offset, limit, mtime, size). PreToolUse refuses a Read of the same file and range while the file is unchanged, because its content is already in the context. In 40 sessions, 246 of 710 Reads were exactly that. A different range, an edited file, or the same Read repeated right after the refusal pass.
+PostToolUse records every Read (file, offset, limit, mtime, size). PreToolUse refuses a Read of the same file and range while the file is unchanged, because its content is already in the context. In 40 sessions, 246 of 710 Reads were exactly that. A different range, an edited file, or the same Read repeated right after the refusal pass. After a `/compact` the ledger is dropped, because the content is no longer in context.
 
 ### 10. `bash-big-read-guard.js` — The Shell Route
 
 **Hook type:** PreToolUse | **Matcher:** `Bash`
 
-The same 300-line rule for `cat`, `bat`, `nl`, `less`, `more`, `head`/`tail` past 300 lines or `-n +K`, and `sed -n` to `$` or wider than 300 lines. Refused once per file and session; the same command repeated passes. Ranges (`sed -n 10,80p`, `head -40`), pipes (`cat f | grep x`), heredoc writes (`cat > f <<EOF`) and small files always pass.
+The same 300-line rule for `cat`, `bat`, `nl`, `less`, `more`, `head`/`tail` past 300 lines or `-n +K`, and `sed -n` to `$` or wider than 300 lines. Refused once per file and session; the same command repeated passes. Ranges (`sed -n 10,80p`, `head -40`), pipes (`cat f | grep x`), copies (`cat f > g`), heredoc writes (`cat > f <<EOF`), text inside quotes (a commit message that mentions `cat big.ts`) and small files always pass. Several big files in one command are refused together, so the repeat passes whole. Files are counted up to 4 MB, and FIFOs and devices are never opened.
 
 ## 📦 Installation
 
@@ -448,7 +450,8 @@ The install script:
 - Enables the built-in `typescript-lsp` plugin
 - Creates `~/.claude/state/` for tracking
 - Verifies everything at the end
-- Safe to re-run: entries are deduped by matcher + command path, so upgrading from any older version just adds what's missing without touching anything else
+- Safe to re-run: entries are deduped by command path (a kit hook you moved to another matcher stays where you put it), so upgrading from any older version just adds what's missing without touching anything else
+- Copies `settings.json` to `settings.json.bak-<timestamp>` before writing, and refuses to touch a `settings.json` that is not valid JSON (comment, trailing comma, BOM) instead of replacing it
 
 ### Option 2: Run the script yourself
 
@@ -464,8 +467,9 @@ bash install.sh
 git clone https://github.com/nesaminua/claude-code-lsp-enforcement-kit.git
 cd claude-code-lsp-enforcement-kit
 pwsh ./install.ps1
-# or: powershell -ExecutionPolicy Bypass -File ./install.ps1
 ```
+
+Needs PowerShell 7+ (`pwsh`). Windows PowerShell 5.1 (`powershell.exe`) is refused: it cannot parse settings.json into a table and older versions of this script overwrote the file there.
 
 Output:
 ```
@@ -560,7 +564,7 @@ Add to `PostToolUse` array:
 
 ```json
 {
-  "matcher": "mcp__cclsp__find_definition|mcp__cclsp__find_references|mcp__cclsp__find_workspace_symbols|mcp__cclsp__find_implementation|mcp__cclsp__get_hover|mcp__cclsp__get_diagnostics|mcp__cclsp__get_incoming_calls|mcp__cclsp__get_outgoing_calls",
+  "matcher": "mcp__(plugin_[^_]+_)?(cclsp|serena)__.*",
   "hooks": [{ "type": "command", "command": "node ~/.claude/hooks/lsp-usage-tracker.js" }]
 },
 {
@@ -624,7 +628,7 @@ Or restart Claude Code and ask "Where is handleSubmit defined?" — Claude shoul
 node --test
 ```
 
-No dependencies (Node 18+). Each test runs a hook as a child process with a throwaway `HOME` and `TMPDIR`, so your real `~/.claude` is never touched.
+No dependencies (Node 18+). Each test runs a hook as a child process with a throwaway `HOME` (all hook state lives under it), so your real `~/.claude` is never touched. The upgrade test needs the `v2.3.3` tag and is skipped in a tarball or shallow clone.
 
 ## 📚 LSP Tool Reference
 
