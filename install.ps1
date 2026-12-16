@@ -3,13 +3,13 @@
     LSP Enforcement Kit installer for Windows (PowerShell).
 
 .DESCRIPTION
-    Installs 7 hooks + shared lib to $env:USERPROFILE\.claude\hooks,
+    Installs 10 hooks + shared lib to $env:USERPROFILE\.claude\hooks,
     merges hook registrations into $env:USERPROFILE\.claude\settings.json
     (without overwriting existing entries — idempotent), enables the
     typescript-lsp plugin, and creates the state directory.
 
     Mirrors the behaviour of install.sh on macOS/Linux. Safe to re-run:
-    hook entries are deduplicated by command path, so upgrading from an
+    hook entries are deduplicated by matcher + command path, so upgrading from an
     older version just adds what's missing.
 
 .EXAMPLE
@@ -51,7 +51,7 @@ Copy-Item -Path (Join-Path $SourceLib   '*.js') -Destination $HooksLib -Force
 if (Test-Path $SourceRule) {
     Copy-Item -Path $SourceRule -Destination $RulesDir -Force
 }
-Write-Host '[2/4] Copied 7 hooks + lib + 1 rule'
+Write-Host '[2/4] Copied 10 hooks + lib + 1 rule'
 
 # 3. Merge into settings.json
 # PowerShell's ConvertFrom-Json returns PSCustomObject; we use hashtables
@@ -75,9 +75,11 @@ function Ensure-Key {
     if (-not $Table.ContainsKey($Key)) { $Table[$Key] = $Default }
 }
 
+# Same matcher + same command = already registered (lsp-usage-tracker.js has two entries since v2.4).
 function Has-HookCommand {
-    param([array]$Array, [string]$Command)
+    param([array]$Array, [string]$Command, [string]$Matcher)
     foreach ($entry in $Array) {
+        if ($Matcher -and $entry -and $entry.matcher -ne $Matcher) { continue }
         if ($entry -and $entry.hooks) {
             foreach ($h in $entry.hooks) {
                 if ($h.command -eq $Command) { return $true }
@@ -103,14 +105,19 @@ $preToolUse = @(
     @{ matcher = 'Glob';  hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/lsp-first-glob-guard.js' }) },
     @{ matcher = 'Bash';  hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/bash-grep-block.js' }) },
     @{ matcher = 'Read';  hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/lsp-first-read-guard.js' }) },
-    @{ matcher = 'Agent'; hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/lsp-pre-delegation.js' }) }
+    @{ matcher = 'Agent'; hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/lsp-pre-delegation.js' }) },
+    @{ matcher = 'Read';  hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/big-read-guard.js' }) },
+    @{ matcher = 'Read';  hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/reread-guard.js' }) },
+    @{ matcher = 'Bash';  hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/bash-big-read-guard.js' }) }
 )
 
 $postToolUse = @(
     @{
         matcher = 'mcp__cclsp__find_definition|mcp__cclsp__find_references|mcp__cclsp__find_workspace_symbols|mcp__cclsp__find_implementation|mcp__cclsp__get_hover|mcp__cclsp__get_diagnostics|mcp__cclsp__get_incoming_calls|mcp__cclsp__get_outgoing_calls'
         hooks   = @(@{ type = 'command'; command = 'node ~/.claude/hooks/lsp-usage-tracker.js' })
-    }
+    },
+    @{ matcher = 'ToolSearch'; hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/lsp-usage-tracker.js' }) },
+    @{ matcher = 'Read';       hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/reread-guard.js' }) }
 )
 
 $sessionStart = @(
@@ -128,13 +135,13 @@ foreach ($entry in $settings.hooks.SessionStart) {
 }
 
 foreach ($entry in $preToolUse) {
-    if (-not (Has-HookCommand -Array $settings.hooks.PreToolUse -Command $entry.hooks[0].command)) {
+    if (-not (Has-HookCommand -Array $settings.hooks.PreToolUse -Command $entry.hooks[0].command -Matcher $entry.matcher)) {
         $settings.hooks.PreToolUse += ,$entry
     }
 }
 
 foreach ($entry in $postToolUse) {
-    if (-not (Has-HookCommand -Array $settings.hooks.PostToolUse -Command $entry.hooks[0].command)) {
+    if (-not (Has-HookCommand -Array $settings.hooks.PostToolUse -Command $entry.hooks[0].command -Matcher $entry.matcher)) {
         $settings.hooks.PostToolUse += ,$entry
     }
 }
@@ -151,7 +158,9 @@ Write-Host '[3/4] settings.json updated (merged, not overwritten)'
 # 4. Verify
 Write-Host '[4/4] Verifying...'
 $hookFiles = Get-ChildItem -Path $HooksDir -Filter 'lsp-*.js' -ErrorAction SilentlyContinue
-$hookFiles += Get-ChildItem -Path $HooksDir -Filter 'bash-grep-block.js' -ErrorAction SilentlyContinue
+foreach ($name in @('bash-grep-block.js', 'bash-big-read-guard.js', 'big-read-guard.js', 'reread-guard.js')) {
+    $hookFiles += Get-ChildItem -Path $HooksDir -Filter $name -ErrorAction SilentlyContinue
+}
 $hookCount = if ($hookFiles) { $hookFiles.Count } else { 0 }
 
 $ruleOk = Test-Path (Join-Path $RulesDir 'lsp-first.md')
@@ -160,13 +169,13 @@ $pluginOk = $verify.enabledPlugins -and $verify.enabledPlugins['typescript-lsp@c
 $stateOk = Test-Path $StateDir
 
 Write-Host ''
-Write-Host "  Hooks installed:  $hookCount/7"
+Write-Host "  Hooks installed:  $hookCount/10"
 Write-Host ('  Rule installed:   ' + $(if ($ruleOk) { 'yes' } else { 'no' }))
 Write-Host ('  Plugin enabled:   ' + $(if ($pluginOk) { 'yes' } else { 'no' }))
 Write-Host ('  State directory:  ' + $(if ($stateOk) { 'yes' } else { 'no' }))
 Write-Host ''
 
-if ($hookCount -eq 7 -and $ruleOk -and $pluginOk) {
+if ($hookCount -eq 10 -and $ruleOk -and $pluginOk) {
     Write-Host 'Done. Restart Claude Code to activate.' -ForegroundColor Green
 } else {
     Write-Host 'WARNING: Some components missing. Check output above.' -ForegroundColor Yellow

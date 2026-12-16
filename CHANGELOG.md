@@ -4,6 +4,28 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 
 ## [Unreleased]
 
+## [2.4.0] — 2026-12-16
+
+Months of daily use showed the hard blocks cost more than they saved: a blocked call burns a whole turn at full context, about 10x the Read it protected. v2.4 keeps one block and makes everything else a one-time hint or a refuse-once.
+
+### Changed
+- **`lsp-first-guard.js`, `lsp-first-glob-guard.js`** no longer block. The Grep or Glob runs; the LSP suggestion reaches Claude once per session as `additionalContext` (new `hooks/lib/warn-once.js`). A mixed alternation (`theme-init|themeInitScript`) passes without a hint.
+- **`lsp-first-read-guard.js`** Gates 1, 4 and 5 nudge once per session instead of exiting 2. A whole Read of a file over 200 lines (or 512 KB) gets a user-visible size warning.
+- **`bash-grep-block.js`** blocks a code-symbol grep only until the session's first successful LSP call or a ToolSearch that loaded the LSP tools; after that it hints once per session. Subagents are never blocked (they have no ToolSearch).
+- **`lsp-usage-tracker.js`** also runs on `ToolSearch` and records `tools_loaded` when LSP schemas were loaded.
+- **Installers** dedupe hook entries by matcher + command, so an upgrade adds the second `lsp-usage-tracker.js` entry. `scripts/lsp-status.sh` checks all 10 hooks.
+
+### Added
+- **`big-read-guard.js`** (PreToolUse `Read`): the first whole Read of a text file over 300 lines is refused with how to find the part; the same Read repeated passes.
+- **`reread-guard.js`** (PreToolUse + PostToolUse `Read`): a Read of the same file and range while the file is unchanged is refused once.
+- **`bash-big-read-guard.js`** (PreToolUse `Bash`): the shell twin of `big-read-guard.js` for `cat`, `head`/`tail` past 300 lines, `sed -n` to `$`. Ranges, pipes and heredoc writes pass.
+- **Deferred MCP tools:** hints and the grep block carry a `ToolSearch("select:mcp__cclsp__...")` preload line (`buildPreloadLine` in `detect-lsp-provider.js`), because a suggestion naming a deferred tool is uncallable.
+- **Tests:** `node --test` (21 tests: hook behaviour, installer fresh / re-run / upgrade from v2.3.3).
+
+### Fixed
+- **`lsp-pre-delegation.js`** non-blocking branch emitted `decision: "warn"`, a value Claude Code does not know, so the message was dropped. It now uses `additionalContext`.
+- **README manual setup** did not copy `hooks/lib/`, so every hook failed on `require('./lib/...')`. The verify step named `~/.claude/scripts/lsp-status.sh`, which the installer never creates.
+
 ## [2.3.3] — 2026-11-25
 
 ### Fixed

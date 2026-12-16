@@ -19,7 +19,7 @@ echo "[1/4] Directories ready"
 cp "$SCRIPT_DIR/hooks/"*.js "$HOOKS_DIR/"
 cp "$SCRIPT_DIR/hooks/lib/"*.js "$HOOKS_DIR/lib/"
 cp "$SCRIPT_DIR/rules/lsp-first.md" "$RULES_DIR/"
-echo "[2/4] Copied 7 hooks + lib + 1 rule"
+echo "[2/4] Copied 10 hooks + lib + 1 rule"
 
 # 3. Merge into settings.json (node for safe JSON manipulation)
 node -e "
@@ -42,6 +42,9 @@ const preToolUse = [
   { matcher: 'Bash', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/bash-grep-block.js' }] },
   { matcher: 'Read', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/lsp-first-read-guard.js' }] },
   { matcher: 'Agent', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/lsp-pre-delegation.js' }] },
+  { matcher: 'Read', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/big-read-guard.js' }] },
+  { matcher: 'Read', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/reread-guard.js' }] },
+  { matcher: 'Bash', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/bash-big-read-guard.js' }] },
 ];
 
 const postToolUse = [
@@ -49,6 +52,8 @@ const postToolUse = [
     matcher: 'mcp__cclsp__find_definition|mcp__cclsp__find_references|mcp__cclsp__find_workspace_symbols|mcp__cclsp__find_implementation|mcp__cclsp__get_hover|mcp__cclsp__get_diagnostics|mcp__cclsp__get_incoming_calls|mcp__cclsp__get_outgoing_calls',
     hooks: [{ type: 'command', command: 'node ~/.claude/hooks/lsp-usage-tracker.js' }],
   },
+  { matcher: 'ToolSearch', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/lsp-usage-tracker.js' }] },
+  { matcher: 'Read', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/reread-guard.js' }] },
 ];
 
 const sessionStart = [
@@ -60,21 +65,23 @@ if (!settings.hooks.PreToolUse) settings.hooks.PreToolUse = [];
 if (!settings.hooks.PostToolUse) settings.hooks.PostToolUse = [];
 if (!settings.hooks.SessionStart) settings.hooks.SessionStart = [];
 
-// Dedupe: skip if command already registered
-function hasHook(arr, command) {
+// Dedupe: skip if the same command is already registered under the same matcher
+// (lsp-usage-tracker.js has two entries since v2.4: the LSP tools and ToolSearch).
+function hasHook(arr, command, matcher) {
   return arr.some(entry =>
+    (matcher === undefined || entry.matcher === matcher) &&
     entry.hooks && entry.hooks.some(h => h.command === command)
   );
 }
 
 for (const entry of preToolUse) {
-  if (!hasHook(settings.hooks.PreToolUse, entry.hooks[0].command)) {
+  if (!hasHook(settings.hooks.PreToolUse, entry.hooks[0].command, entry.matcher)) {
     settings.hooks.PreToolUse.push(entry);
   }
 }
 
 for (const entry of postToolUse) {
-  if (!hasHook(settings.hooks.PostToolUse, entry.hooks[0].command)) {
+  if (!hasHook(settings.hooks.PostToolUse, entry.hooks[0].command, entry.matcher)) {
     settings.hooks.PostToolUse.push(entry);
   }
 }
@@ -100,7 +107,8 @@ echo "[3/4] settings.json updated (merged, not overwritten)"
 
 # 4. Verify
 echo "[4/4] Verifying..."
-HOOKS_COUNT=$(ls "$HOOKS_DIR"/lsp-*.js "$HOOKS_DIR"/bash-grep-block.js 2>/dev/null | wc -l | tr -d ' ')
+HOOKS_COUNT=$(ls "$HOOKS_DIR"/lsp-*.js "$HOOKS_DIR"/bash-grep-block.js "$HOOKS_DIR"/bash-big-read-guard.js \
+  "$HOOKS_DIR"/big-read-guard.js "$HOOKS_DIR"/reread-guard.js 2>/dev/null | wc -l | tr -d ' ')
 RULE_OK=$( [ -f "$RULES_DIR/lsp-first.md" ] && echo "yes" || echo "no" )
 PLUGIN_OK=$(node -e "
   const s = JSON.parse(require('fs').readFileSync('$SETTINGS','utf8'));
@@ -108,13 +116,13 @@ PLUGIN_OK=$(node -e "
 ")
 
 echo ""
-echo "  Hooks installed:  $HOOKS_COUNT/7"
+echo "  Hooks installed:  $HOOKS_COUNT/10"
 echo "  Rule installed:   $RULE_OK"
 echo "  Plugin enabled:   $PLUGIN_OK"
 echo "  State directory:  $([ -d "$STATE_DIR" ] && echo 'yes' || echo 'no')"
 echo ""
 
-if [ "$HOOKS_COUNT" -eq 7 ] && [ "$RULE_OK" = "yes" ] && [ "$PLUGIN_OK" = "yes" ]; then
+if [ "$HOOKS_COUNT" -eq 10 ] && [ "$RULE_OK" = "yes" ] && [ "$PLUGIN_OK" = "yes" ]; then
   echo "Done. Restart Claude Code to activate."
 else
   echo "WARNING: Some components missing. Check output above."

@@ -3,7 +3,7 @@
 <p align="center">
   <strong>Physical enforcement of LSP-first navigation in Claude Code.</strong>
   <br>
-  Stop burning tokens on Grep. Make Claude navigate code like an IDE — 100% of the time.
+  Stop burning tokens on Grep and whole-file Reads. Make Claude navigate code like an IDE.
 </p>
 
 <p align="center">
@@ -17,7 +17,7 @@
   <a href="#-quick-start">Quick Start</a> &bull;
   <a href="#-the-problem">Why</a> &bull;
   <a href="#-token-savings-grep-vs-lsp-per-operation">Savings</a> &bull;
-  <a href="#-architecture-6-hooks--1-tracker">Architecture</a> &bull;
+  <a href="#-architecture-9-hooks--1-tracker">Architecture</a> &bull;
   <a href="#-how-each-hook-works">Hooks</a> &bull;
   <a href="CHANGELOG.md">Changelog</a>
 </p>
@@ -30,35 +30,44 @@
 
 ## In Action
 
-When Claude tries to `Grep` for a code symbol, the hook blocks with a copy-pasteable LSP command:
+When Claude greps for a code symbol, the call runs and Claude gets the exact LSP call once per session:
 
 ```
-⛔ LSP-FIRST BLOCK: Pattern contains code symbol(s) — use LSP instead
-Symbols: handleSubmit, UserService
-
-LSP tools:
+LSP-FIRST: Grep pattern contains code symbol(s) [handleSubmit]. This Grep runs;
+for symbols LSP is exact and cheaper (find_references / find_definition / find_workspace_symbols):
   handleSubmit:
     mcp__cclsp__find_references("handleSubmit")  (cclsp)
-
-  UserService:
-    mcp__cclsp__find_workspace_symbols("UserService")  (cclsp)
 ```
 
-When Claude tries to `Read` a code file without warming up LSP, the progressive gate blocks:
+When Claude reads a 400-line file whole, the first try is refused with the way to find the part:
 
 ```
-🛡️  LSP-FIRST READ GATE — Gate 1: warmup required
-
-  Call one of these first:
-    mcp__cclsp__get_diagnostics("src/page.tsx")  (cclsp)
-
-  CONCRETE CALL FOR THIS FILE (works in any project):
-    mcp__cclsp__get_diagnostics("src/page.tsx")
-
-  After warmup: 2 free Reads, then need LSP navigation.
+BIG READ: orders-service.ts is 412 lines (~5k tokens), read whole.
+Find the part first: grep -n '<symbol or text>' src/orders-service.ts,
+or LSP find_workspace_symbols / find_definition for a symbol.
+Then Read with offset/limit (30-80 lines around the match).
+Truly need the whole file → repeat the same Read once; it passes.
 ```
 
-No generic advice. Every block message is parametrized by the actual file Claude tried to touch.
+No generic advice. Every message is parametrized by the actual file or symbol Claude touched.
+
+## What changed in v2.4: refuse once, then trust
+
+v1-v2.3 blocked hard. After months of daily use the blocks turned out to cost more than they saved: a blocked call burns a whole turn at full context, about 10x the Read it was protecting. So v2.4 keeps exactly one hard block and turns everything else into one nudge per session or a refuse-once:
+
+| Hook | v2.3 | v2.4 |
+|------|------|------|
+| Grep / Glob on a code symbol | block | runs, LSP hint once per session |
+| Read of code before LSP warmup, Gates 4-5 | block | runs, nudge once per session per gate |
+| `grep` for a code symbol in Bash | block | **block until the first LSP call (or the ToolSearch that loads the LSP tools)**, then a hint once per session |
+| Read of a file over 300 lines, whole | — | refused once, the same Read again passes |
+| Read of the same unchanged file + range | — | refused once, the same Read again passes |
+| `cat` / `head -500` / `sed -n 1,$p` of a file over 300 lines | — | refused once; ranges (`sed -n 10,80p`, `head -40`) and pipes always pass |
+| Agent spawned without `## LSP CONTEXT` (non-forced) | `decision: "warn"`, silently dropped by Claude Code | delivered as `additionalContext` |
+
+The one block that stayed is the case where the fix costs exactly one call. Subagents are never blocked by it: they cannot run ToolSearch.
+
+**Deferred MCP tools.** When Claude Code defers MCP tools (tool search), `mcp__cclsp__*` is listed but not callable until ToolSearch loads its schema. A hint that names an uncallable tool is ignored and the model quietly greps. Every hint and block now carries the one-line preload, for example `ToolSearch("select:mcp__cclsp__find_workspace_symbols,mcp__cclsp__find_references,...")`.
 
 ---
 
@@ -105,7 +114,7 @@ LSP approach:
 
 **~40x fewer tokens. Same answer.**
 
-A rule in CLAUDE.md saying "use LSP" helps ~60% of the time. Hooks make it 100%.
+A rule in CLAUDE.md saying "use LSP" helps ~60% of the time. Hooks make it stick: a hint at the exact moment Claude reaches for grep, with the exact LSP call to make.
 
 ## 💰 Token Savings: Grep vs LSP Per Operation
 
@@ -119,7 +128,7 @@ A rule in CLAUDE.md saying "use LSP" helps ~60% of the time. Hooks make it 100%.
 
 ## 📊 Real-World Data: 1 Week, 2 Projects
 
-Aggregate from a week of development across 2 TypeScript projects:
+Aggregate from a week of development across 2 TypeScript projects (April 2026, v2.x with hard blocks):
 
 | Metric | With LSP | Without LSP (estimated) |
 |--------|----------|------------------------|
@@ -147,35 +156,40 @@ v2.1 introduces **provider-aware block messages**. The kit detects which LSP MCP
 
 Detection reads user-level Claude Code config (`~/.claude.json`, `~/.claude/settings.json`) and matches known server names. The shared helper is in `hooks/lib/detect-lsp-provider.js` — adding a new provider means adding one entry to its `PROVIDERS` registry, with no changes to the individual hooks.
 
-## 🏗️ Architecture: 6 Hooks + 1 Tracker
+## 🏗️ Architecture: 9 Hooks + 1 Tracker
 
 ```
                     PreToolUse                          PostToolUse
                     ──────────                          ───────────
 
- Grep call ──→ [lsp-first-guard.js] ──→ BLOCK
+ Grep call ──→ [lsp-first-guard.js] ──→ NUDGE (once)
                   detects code symbols,
                   suggests LSP equivalent
 
- Glob call ──→ [lsp-first-glob-guard.js] ──→ BLOCK
-                  blocks *UserService*, **/handleFoo*.ts;
-                  allows *.ts, *subdomain*, src/**
+ Glob call ──→ [lsp-first-glob-guard.js] ──→ NUDGE (once)
+                  flags *UserService*, **/handleFoo*.ts;
+                  ignores *.ts, *subdomain*, src/**
 
- Bash(grep) ──→ [bash-grep-block.js] ──→ BLOCK
+ Bash(grep) ──→ [bash-grep-block.js] ──→ BLOCK until LSP used, then NUDGE (once)
                   catches grep/rg/ag/ack
                   in shell commands
 
- Read(.tsx) ──→ [lsp-first-read-guard.js] ──→ GATE
+ Read(.tsx) ──→ [lsp-first-read-guard.js] ──→ NUDGE (once per gate)
                   5 progressive gates
                   (warmup → orient → nav → surgical)
 
- Agent(impl) ─→ [lsp-pre-delegation.js] ──→ BLOCK
+ Read(any) ───→ [big-read-guard.js] ──→ REFUSE ONCE (> 300 lines, whole)
+ Read(any) ───→ [reread-guard.js] ──→ REFUSE ONCE ←──── records each Read
+                  same file + range, unchanged
+ Bash(cat…) ──→ [bash-big-read-guard.js] ──→ REFUSE ONCE (> 300 lines, whole)
+
+ Agent(impl) ─→ [lsp-pre-delegation.js] ──→ BLOCK (explorers, worktrees) / NUDGE
                   subagents can't access MCP,
                   orchestrator must pre-resolve
 
  LSP call ─────────────────────────────────────→ [lsp-usage-tracker.js]
-                                                   tracks nav_count,
-                                                   read_count, state
+ ToolSearch ───────────────────────────────────→   tracks warmup, nav_count,
+                                                   tools_loaded, read_count
 
                     SessionStart
                     ────────────
@@ -196,51 +210,50 @@ Detection reads user-level Claude Code config (`~/.claude.json`, `~/.claude/sett
 
 ## 🔧 How Each Hook Works
 
-### 1. `lsp-first-guard.js` — Grep Blocker
+### 1. `lsp-first-guard.js` — Grep Nudge
 
 **Hook type:** PreToolUse | **Matcher:** `Grep`
 
-Intercepts every Grep call. Detects code symbols in the pattern. Blocks with a suggestion to use the correct LSP tool.
+Intercepts every Grep call and detects code symbols in the pattern. The Grep runs; the first time in a session Claude gets the matching LSP call as `additionalContext`. A mixed alternation (`theme-init|themeInitScript`) passes without a hint, since LSP can't search the literal half.
 
 | Pattern | Detected as | Action |
 |---------|------------|--------|
-| `getUserById` | camelCase symbol | BLOCK |
-| `UserService` | PascalCase symbol | BLOCK |
-| `router.refresh` | dotted symbol | BLOCK |
-| `write_audit_log` | snake_case function | BLOCK |
-| `create-folder-modal` | component filename | BLOCK |
+| `getUserById` | camelCase symbol | nudge |
+| `UserService` | PascalCase symbol | nudge |
+| `router.refresh` | dotted symbol | nudge |
+| `write_audit_log` | snake_case function | nudge |
+| `create-folder-modal` | component filename | nudge |
 | `TODO` | keyword | allow |
 | `NEXT_PUBLIC_URL` | env var (SCREAMING_SNAKE) | allow |
 | `flex-col` | CSS class | allow |
 | `*.md`, `*.json`, `*.sql` | non-code file glob | allow |
 | `.task/`, `node_modules/` | non-code path | allow |
 
-**Block message example** (with both cclsp and Serena detected):
+**Hint example** (with both cclsp and Serena detected):
 ```
-⛔ LSP-FIRST BLOCK: 1 code symbol(s) in Grep — use LSP instead
-Symbols: handleSubmit
-LSP tools:
+LSP-FIRST: Grep pattern contains code symbol(s) [handleSubmit]. This Grep runs;
+for symbols LSP is exact and cheaper (find_references / find_definition / find_workspace_symbols):
   handleSubmit:
     mcp__cclsp__find_references("handleSubmit")  (cclsp)
     mcp__serena__find_referencing_symbols("handleSubmit")  (Serena)
 ```
 If only one provider is installed, only that suggestion appears.
 
-### 2. `lsp-first-glob-guard.js` — Glob Symbol Blocker
+### 2. `lsp-first-glob-guard.js` — Glob Symbol Nudge
 
 **Hook type:** PreToolUse | **Matcher:** `Glob`
 
 Closes the gap where Claude searches for a symbol by *filename pattern* instead of content. Without this hook, `Glob("*UserService*")` silently returns the file, Claude reads it, and LSP enforcement never fires.
 
-The guard parses the glob pattern, extracts alphabetic tokens, and blocks if any token looks like a code symbol (PascalCase, camelCase, or snake_case with 3+ parts). Lowercase-only tokens and short generic words are always allowed.
+The guard parses the glob pattern, extracts alphabetic tokens, and nudges once per session if any token looks like a code symbol (PascalCase, camelCase, or snake_case with 3+ parts). The Glob itself runs. Lowercase-only tokens and short generic words never trigger it.
 
 | Pattern | Detected as | Action |
 |---------|------------|--------|
-| `*UserService*` | PascalCase symbol | BLOCK |
-| `**/AuthProvider.tsx` | PascalCase in path | BLOCK |
-| `*createOrder*` | camelCase symbol | BLOCK |
-| `*handleSubmit*` | camelCase handler | BLOCK |
-| `*get_user_sessions*` | snake_case function | BLOCK |
+| `*UserService*` | PascalCase symbol | nudge |
+| `**/AuthProvider.tsx` | PascalCase in path | nudge |
+| `*createOrder*` | camelCase symbol | nudge |
+| `*handleSubmit*` | camelCase handler | nudge |
+| `*get_user_sessions*` | snake_case function | nudge |
 | `src/**/*.ts` | extension pattern | allow |
 | `*.tsx`, `**/*.json` | extension pattern | allow |
 | `*subdomain*`, `*auth*` | lowercase concept | allow |
@@ -248,65 +261,61 @@ The guard parses the glob pattern, extracts alphabetic tokens, and blocks if any
 | `tsconfig.json`, `next.config.ts` | framework config | allow |
 | `README.md` | docs | allow |
 
-**Allowed by design:** lowercase concept searches (`*auth*`, `*subdomain*`) are legitimate file discovery by topic. Only symbol-shaped tokens (casing patterns) are blocked, because those should use `find_workspace_symbols` instead.
+**Allowed by design:** lowercase concept searches (`*auth*`, `*subdomain*`) are legitimate file discovery by topic. Only symbol-shaped tokens (casing patterns) get the hint, because those belong to `find_workspace_symbols`.
 
-### 3. `bash-grep-block.js` — Shell Grep Blocker
+### 3. `bash-grep-block.js` — Shell Grep Guard
 
 **Hook type:** PreToolUse | **Matcher:** `Bash`
 
-Same detection logic, but for `Bash(grep "UserService" src/)`, `Bash(rg handleSubmit)`, etc. Claude sometimes tries to bypass the Grep hook by shelling out.
+Same detection logic, but for `Bash(grep "UserService" src/)`, `Bash(rg handleSubmit)`, etc. This is the one hook that still blocks: a code-symbol grep over code paths is refused **until the session's first successful LSP call, or a ToolSearch that loaded the LSP tools**. The block names the exact LSP call and, for deferred tools, the ToolSearch preload. After that the grep runs with a hint once per session. Subagents get only the hint, never the block.
 
-Allows: `git grep` (history search), non-code paths, non-code file type filters.
+Allows silently: `git grep` (history search), non-code paths, non-code file type filters, patterns without code symbols.
 
 ### 4. `lsp-first-read-guard.js` — Progressive Read Gate
 
 **Hook type:** PreToolUse | **Matcher:** `Read`
 
-The most sophisticated hook. Forces a "navigate first, read targeted" workflow through 5 gates:
+Nudges a "navigate first, read targeted" workflow through 5 gates. Since v2.4 no gate blocks: the Read runs and each gate's hint reaches Claude once per session.
 
 ```
-Gate 1 — Warmup Required
-  No LSP state file → BLOCK
-  Must call get_diagnostics(<any .ts file>) first
+Gate 1 — Warmup
+  No LSP state file → nudge: call get_diagnostics(<this file>) first
 
 Gate 2 — Free Orientation (reads 1-2)
-  ALLOW — explore freely, no restrictions
+  no message
 
 Gate 3 — Warning (read 3)
-  WARN if no LSP nav calls yet
-  "Next Read will be BLOCKED"
+  user-visible warning if no LSP nav calls yet
 
-Gate 4 — Navigation Required (reads 4-5)
-  BLOCK if nav_count < 1
-  Must use at least 1 LSP navigation call
+Gate 4 — Navigate, don't scan (reads 4-5)
+  nudge if nav_count < 1
 
 Gate 5 — Surgical Mode (reads 6+)
-  BLOCK if nav_count < 2
-  After 2 nav calls → unlimited reads forever
+  nudge if nav_count < 2
+  After 2 nav calls → no more hints
 ```
 
 **Session flow:**
 ```
 Session starts
   │
-  ├─ Read(page.tsx) → Gate 1 BLOCKS → "warmup required"
+  ├─ Read(page.tsx) → runs, Gate 1 nudge → "warmup first"
   │
   ├─ get_diagnostics(file.ts) → tracker writes warmup_done=true
   │
-  ├─ Read(page.tsx) → Gate 2 allows (1 of 2 free)
-  ├─ Read(actions.ts) → Gate 2 allows (2 of 2 free)
-  ├─ Read(types.ts) → Gate 3 WARNS
-  ├─ Read(helpers.ts) → Gate 4 BLOCKS
+  ├─ Read(page.tsx) → Gate 2 (1 of 2 free)
+  ├─ Read(actions.ts) → Gate 2 (2 of 2 free)
+  ├─ Read(types.ts) → Gate 3 warning
+  ├─ Read(helpers.ts) → runs, Gate 4 nudge
   │
   ├─ find_workspace_symbols("MyFunc") → tracker: nav_count=1
   │
-  ├─ Read(helpers.ts) → unlocked (reads 4-5)
-  ├─ Read(utils.ts) → unlocked
-  ├─ Read(service.ts) → Gate 5 BLOCKS
+  ├─ Read(utils.ts) → no message
+  ├─ Read(service.ts) → runs, Gate 5 nudge
   │
   ├─ find_references("MyFunc") → tracker: nav_count=2
   │
-  └─ SURGICAL MODE — all Reads unlimited
+  └─ SURGICAL MODE — no more hints
 ```
 
 **Always allowed (no gate):**
@@ -346,16 +355,17 @@ Agent({
 | Tier | Agents | Enforcement |
 |------|--------|-------------|
 | Force | `frontend-explorer`, `backend-explorer`, `db-explorer` | Always BLOCK without LSP context |
-| Standard | Implementation agents, worktree-isolated agents | BLOCK during implement phase |
+| Worktree | Worktree-isolated agents | BLOCK without LSP context |
+| Standard | Implementation agents during the implement phase | nudge via `additionalContext` (before v2.4 this was a `decision: "warn"` that Claude Code dropped) |
 | Exempt | Reviewers, testers, planners, auditors | Never enforced (read-only) |
 
 ### 6. `lsp-session-reset.js` — Stale State Wiper
 
-**Hook type:** SessionStart | **Matcher:** `true` (runs on every session start)
+**Hook type:** SessionStart | **Matcher:** none (runs on every session start)
 
 The Read guard's state file (`~/.claude/state/lsp-ready-<cwd-hash>`) has a 24-hour expiry. Without this hook, a new session inherits yesterday's `nav_count` — and if that count was ≥ 2, the guard is permanently in **surgical mode** for today's session: unlimited Reads with zero LSP calls required. A full bypass of the enforcement chain.
 
-This hook runs once on session start and deletes the state file for the current cwd. The next Read triggers Gate 1 (warmup required), forcing at least one `get_diagnostics` call before any code file can be opened. After warmup, the standard progression kicks in (Gate 2 → 3 → 4 → 5) requiring real LSP navigation calls before surgical mode unlocks.
+This hook runs once on session start and deletes the state file for the current cwd. The next code Read gets the Gate 1 warmup nudge again, and a code-symbol grep in Bash is blocked again until the first LSP call. After warmup, the standard progression kicks in (Gate 2 → 3 → 4 → 5) until real LSP navigation calls turn on surgical mode.
 
 **Session lifecycle with reset:**
 ```
@@ -363,11 +373,11 @@ Session start
   │
   ├─ lsp-session-reset.js → unlinks lsp-ready-<hash>
   │
-  ├─ Read(page.tsx) → Gate 1 BLOCKS → "warmup required"
+  ├─ Read(page.tsx) → runs, Gate 1 nudge → "warmup first"
   │
   ├─ get_diagnostics(file.ts) → tracker writes warmup_done=true
   │
-  ├─ Read × 2 (free) → Gate 3 warn → Gate 4 block → LSP nav → …
+  ├─ Read × 2 (free) → Gate 3 warning → Gate 4 nudge → LSP nav → …
   │
   └─ (2 nav calls later) SURGICAL MODE unlocked
 ```
@@ -376,9 +386,9 @@ Session start
 
 ### 7. `lsp-usage-tracker.js` — State Tracker
 
-**Hook type:** PostToolUse | **Matcher:** all `mcp__cclsp__*` tools
+**Hook type:** PostToolUse | **Matcher:** all `mcp__cclsp__*` tools, and `ToolSearch`
 
-Tracks successful LSP calls in a per-project state file. Other hooks read this state to make gate decisions.
+Tracks successful LSP calls in a per-project state file. Other hooks read this state to make gate decisions. A `ToolSearch` that loaded LSP tool schemas sets `tools_loaded: true`, which lifts the Bash grep block.
 
 **State file:** `~/.claude/state/lsp-ready-<md5-hash-of-cwd>`
 
@@ -396,6 +406,26 @@ Tracks successful LSP calls in a per-project state file. Other hooks read this s
 
 **Cold start handling:** Detects the cclsp "No Project" error (upstream bug where `find_workspace_symbols` doesn't prime the TypeScript project). Emits a `systemMessage` with the correct fix — call a file-based tool first. It's an ordering bug, not a timing issue.
 
+### 8. `big-read-guard.js` — Read the Part, Not the File
+
+**Hook type:** PreToolUse | **Matcher:** `Read`
+
+The first whole-file Read (no `offset`/`limit`) of a text file over **300 lines** in a session is refused with the way to find the part: `grep -n` for text, LSP for a symbol, `grep -n '^#'` for the headings of a `.md`. Then Claude reads 30-80 lines around the match. If the whole file is really needed, the identical Read right after the refusal passes, so the worst case is one extra call. Images, PDFs and notebooks are never touched.
+
+An advisory version of this ("prefer offset/limit") was followed 3 times out of 82. Refuse-once is what changed the habit.
+
+### 9. `reread-guard.js` — Don't Read What's Already in Context
+
+**Hook type:** PreToolUse + PostToolUse | **Matcher:** `Read`
+
+PostToolUse records every Read (file, offset, limit, mtime, size). PreToolUse refuses a Read of the same file and range while the file is unchanged, because its content is already in the context. In 40 sessions, 246 of 710 Reads were exactly that. A different range, an edited file, or the same Read repeated right after the refusal pass.
+
+### 10. `bash-big-read-guard.js` — The Shell Route
+
+**Hook type:** PreToolUse | **Matcher:** `Bash`
+
+The same 300-line rule for `cat`, `bat`, `nl`, `less`, `more`, `head`/`tail` past 300 lines or `-n +K`, and `sed -n` to `$` or wider than 300 lines. Refused once per file and session; the same command repeated passes. Ranges (`sed -n 10,80p`, `head -40`), pipes (`cat f | grep x`), heredoc writes (`cat > f <<EOF`) and small files always pass.
+
 ## 📦 Installation
 
 ### Option 1: Give the repo to Claude Code (recommended)
@@ -412,13 +442,13 @@ Run bash install.sh in this repo to set up LSP enforcement hooks.
 ```
 
 The install script:
-- Copies 7 hooks + shared `lib/detect-lsp-provider.js` helper to `~/.claude/hooks/`
+- Copies 10 hooks + the shared `lib/` helpers to `~/.claude/hooks/`
 - Copies the LSP-first rule to `~/.claude/rules/`
 - **Merges** hook registrations into your existing `~/.claude/settings.json` (won't overwrite your other hooks)
 - Enables the built-in `typescript-lsp` plugin
 - Creates `~/.claude/state/` for tracking
 - Verifies everything at the end
-- Safe to re-run: entries are deduped by command path, so upgrading from v1/v2.0 to v2.1 just adds what's missing without touching anything else
+- Safe to re-run: entries are deduped by matcher + command path, so upgrading from any older version just adds what's missing without touching anything else
 
 ### Option 2: Run the script yourself
 
@@ -442,11 +472,11 @@ Output:
 === LSP Enforcement Kit — Install ===
 
 [1/4] Directories ready
-[2/4] Copied 7 hooks + lib + 1 rule
+[2/4] Copied 10 hooks + lib + 1 rule
 [3/4] settings.json updated (merged, not overwritten)
 [4/4] Verifying...
 
-  Hooks installed:  7/7
+  Hooks installed:  10/10
   Rule installed:   yes
   Plugin enabled:   yes
   State directory:  yes
@@ -467,8 +497,9 @@ Done. Restart Claude Code to activate.
 #### Step 1: Copy files
 
 ```bash
-mkdir -p ~/.claude/hooks ~/.claude/state ~/.claude/rules
+mkdir -p ~/.claude/hooks/lib ~/.claude/state ~/.claude/rules
 cp hooks/*.js ~/.claude/hooks/
+cp hooks/lib/*.js ~/.claude/hooks/lib/
 cp rules/lsp-first.md ~/.claude/rules/
 ```
 
@@ -510,6 +541,18 @@ Add to `PreToolUse` array:
 {
   "matcher": "Agent",
   "hooks": [{ "type": "command", "command": "node ~/.claude/hooks/lsp-pre-delegation.js" }]
+},
+{
+  "matcher": "Read",
+  "hooks": [{ "type": "command", "command": "node ~/.claude/hooks/big-read-guard.js" }]
+},
+{
+  "matcher": "Read",
+  "hooks": [{ "type": "command", "command": "node ~/.claude/hooks/reread-guard.js" }]
+},
+{
+  "matcher": "Bash",
+  "hooks": [{ "type": "command", "command": "node ~/.claude/hooks/bash-big-read-guard.js" }]
 }
 ```
 
@@ -519,6 +562,14 @@ Add to `PostToolUse` array:
 {
   "matcher": "mcp__cclsp__find_definition|mcp__cclsp__find_references|mcp__cclsp__find_workspace_symbols|mcp__cclsp__find_implementation|mcp__cclsp__get_hover|mcp__cclsp__get_diagnostics|mcp__cclsp__get_incoming_calls|mcp__cclsp__get_outgoing_calls",
   "hooks": [{ "type": "command", "command": "node ~/.claude/hooks/lsp-usage-tracker.js" }]
+},
+{
+  "matcher": "ToolSearch",
+  "hooks": [{ "type": "command", "command": "node ~/.claude/hooks/lsp-usage-tracker.js" }]
+},
+{
+  "matcher": "Read",
+  "hooks": [{ "type": "command", "command": "node ~/.claude/hooks/reread-guard.js" }]
 }
 ```
 
@@ -538,8 +589,6 @@ Run the health-check script:
 
 ```bash
 bash scripts/lsp-status.sh
-# or from anywhere after install:
-bash ~/.claude/scripts/lsp-status.sh
 ```
 
 Expected output:
@@ -548,9 +597,9 @@ Expected output:
 LSP Enforcement Kit — Status
 ============================
 
-  Hook files:          ✓ 7/7
+  Hook files:          ✓ 10/10
   Shared lib/helper:   ✓ yes
-  Settings registered: ✓ PreToolUse(5) PostToolUse(1) SessionStart(1)
+  Settings registered: ✓ PreToolUse(8) PostToolUse(3) SessionStart(1)
   Detected providers:  ✓ cclsp
 
 State for current cwd (/path/to/project)
@@ -568,6 +617,14 @@ Diagnostic summary
 ```
 
 Or restart Claude Code and ask "Where is handleSubmit defined?" — Claude should use `find_definition`, not Grep.
+
+### Tests
+
+```bash
+node --test
+```
+
+No dependencies (Node 18+). Each test runs a hook as a child process with a throwaway `HOME` and `TMPDIR`, so your real `~/.claude` is never touched.
 
 ## 📚 LSP Tool Reference
 
@@ -646,16 +703,19 @@ The hooks work identically — they detect code symbols by naming convention, no
 Out of the box — TypeScript/JavaScript only (built-in plugin). For other languages, install `cclsp` + the language server (see section above). The hooks themselves are language-agnostic.
 
 **Q: What if LSP gives wrong results?**
-The hooks don't eliminate Grep — they block Grep for *code symbols*. If LSP returns empty, Claude can still Grep with non-symbol patterns or search non-code files. The Read guard also gives 2 free reads before requiring navigation.
+The hooks don't eliminate Grep. Since v2.4 a Grep for a code symbol runs with a one-time hint; only a shell `grep` for a symbol is blocked, and only until the session's first LSP call. If LSP returns empty, Claude greps as before.
 
 **Q: Won't the Read gate slow down simple tasks?**
-After 2 LSP navigation calls, all gates open permanently (surgical mode). This happens within the first 30 seconds of a session. Non-code files (config, tests, docs) are never gated.
+Since v2.4 the Read gate never stops a Read, it only sends one hint per gate per session. After 2 LSP navigation calls the hints stop (surgical mode). Non-code files (config, tests, docs) are never gated. The size and re-read guards cost at most one extra call per file, because the repeated call passes.
 
 **Q: Why block Agent delegation without LSP context?**
 Claude Code subagents cannot access MCP tools (architectural limitation). Without pre-resolved context, every delegated agent falls back to exploratory Grep+Read, burning thousands of tokens and bypassing all enforcement.
 
 **Q: Known issues?**
 `find_workspace_symbols` fails with "No Project" if called before any file-based LSP tool (cclsp upstream bug). The tracker detects this and tells Claude to call `get_diagnostics` first. Not a timing issue — ordering issue.
+
+**Q: I liked the hard blocks. Can I keep them?**
+Pin v2.3.3 (`git checkout v2.3.3 && bash install.sh`). v2.4 is the version I run every day: the blocks cost more turns than they saved.
 
 **Q: I installed v1 and shared it with my team — should I upgrade?**
 Yes. v1 had two silent bypass routes (Glob symbol search and stale session state) that let Claude navigate code without ever calling LSP. Both are closed in v2. Just re-run `bash install.sh` — it's idempotent and only adds the missing hook entries to your `settings.json`. No existing configuration is touched.

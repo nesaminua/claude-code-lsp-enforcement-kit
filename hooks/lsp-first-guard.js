@@ -2,16 +2,17 @@
 'use strict';
 
 // lsp-first-guard.js — PreToolUse hook (matcher: Grep)
-// Blocks Grep on code symbols. Suggests LSP equivalent for the active provider.
+// Grep on code symbols runs; one nudge per session points at the LSP equivalent for the active provider.
 
-const { buildSuggestion, buildStructuredBlockResponse } = require('./lib/detect-lsp-provider');
+const { buildSuggestion } = require('./lib/detect-lsp-provider');
+const { warnOnce, sessionScope } = require('./lib/warn-once');
 
 let raw = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', d => { raw += d; });
 process.stdin.on('end', () => {
   let data;
-  try { data = JSON.parse(raw); } catch (e) { process.exit(0); }
+  try { data = JSON.parse(raw) || {}; } catch (e) { process.exit(0); }
 
   if (data.tool_name !== 'Grep') process.exit(0);
 
@@ -34,11 +35,24 @@ process.stdin.on('end', () => {
 
   const parts = pattern.split('|').map(p => p.trim()).filter(Boolean);
   const symbolParts = [];
+  const nonSymbolParts = [];
   for (const part of parts) {
     if (isCodeSymbol(part)) symbolParts.push(part);
+    else nonSymbolParts.push(part);
   }
 
   if (symbolParts.length === 0) process.exit(0);
+
+  // Mixed alternation (e.g. "theme-init|themeInitScript" or "formatDate|toLocaleDateString|date-fns"):
+  // at least one alternative is a non-symbol literal (HTML id, hyphenated string, package name).
+  // LSP can't search for literals — allow Grep for multi-string lookup.
+  if (parts.length >= 2 && nonSymbolParts.length > 0) {
+    process.stderr.write(
+      `ℹ️  LSP-FIRST: mixed alternation allowed — ${symbolParts.length} symbol(s) + ${nonSymbolParts.length} literal(s). ` +
+      `Consider LSP for [${symbolParts.join(', ')}] if literals yield nothing.\n`
+    );
+    process.exit(0);
+  }
 
   const suggestions = symbolParts.map(sym => {
     const intent = /^[A-Z]/.test(sym) ? 'symbol_search' : 'references';
@@ -46,19 +60,17 @@ process.stdin.on('end', () => {
   }).join('\n');
 
   process.stderr.write(
-    `\n⛔ LSP-FIRST BLOCK: ${symbolParts.length} code symbol(s) in Grep — use LSP instead\n` +
+    `\nℹ️  LSP-FIRST: ${symbolParts.length} code symbol(s) in Grep — LSP answers this exactly\n` +
     `Symbols: ${symbolParts.join(', ')}\nLSP tools:\n${suggestions}\n\n`
   );
 
-  // Emit structured JSON for programmatic consumers (monitoring, dashboards, IDE plugins).
-  // `decision` and `reason` fields remain backward compatible.
-  const intent = /^[A-Z]/.test(symbolParts[0]) ? 'symbol_search' : 'references';
-  console.log(JSON.stringify(buildStructuredBlockResponse({
-    hook: 'lsp-first-guard',
-    symbols: symbolParts,
-    intent,
-    reason: `LSP-FIRST: Pattern contains code symbol(s) [${symbolParts.join(', ')}]. Use LSP tools:\n${suggestions}`,
-  })));
+  warnOnce({
+    sessionId: sessionScope(data),
+    key: 'lsp-first-grep',
+    message:
+      `LSP-FIRST: Grep pattern contains code symbol(s) [${symbolParts.join(', ')}]. This Grep runs; ` +
+      `for symbols LSP is exact and cheaper (find_references / find_definition / find_workspace_symbols):\n${suggestions}`,
+  });
 });
 
 function isCodeSymbol(s) {

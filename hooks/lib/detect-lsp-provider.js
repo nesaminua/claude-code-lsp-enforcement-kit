@@ -199,7 +199,34 @@ function buildWarmupInstructions(indent = '  ') {
     lines.push(`${indent}${prov.prefix}${prov.warmup.tool}(<any project file>)`);
     lines.push(`${indent}  → ${prov.warmup.note}`);
   }
+  const preload = buildPreloadLine(indent);
+  if (preload) {
+    lines.push(`${indent}If the LSP tools are deferred in this session, load their schemas first (once):`);
+    lines.push(preload);
+  }
   return lines;
+}
+
+/**
+ * When Claude Code defers MCP tools (tool search), `mcp__cclsp__*` is listed but not callable
+ * until ToolSearch loads its schema. A suggestion that names such a tool without the preload
+ * is uncallable, and the model quietly falls back to grep. Returns one ToolSearch line for
+ * every detected provider, or '' when none is installed.
+ */
+function buildPreloadLine(indent = '  ') {
+  const order = ['symbol_search', 'references', 'definition', 'diagnostics', 'hover', 'implementation'];
+  const names = [];
+  for (const key of detectProviders()) {
+    const prov = PROVIDERS[key];
+    if (!prov) continue;
+    for (const intent of order) {
+      const tool = prov.tools[intent];
+      const full = tool ? `${prov.prefix}${tool}` : '';
+      if (full && !names.includes(full)) names.push(full);
+    }
+  }
+  if (names.length === 0) return '';
+  return `${indent}ToolSearch("select:${names.join(',')}")`;
 }
 
 /**
@@ -343,6 +370,7 @@ module.exports = {
   detectProviders,
   buildSuggestion,
   buildWarmupInstructions,
+  buildPreloadLine,
   buildFileWarmupCall,
   getTrackerToolNameRegex,
   isLspProviderTool,

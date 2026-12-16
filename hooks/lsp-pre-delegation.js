@@ -94,10 +94,8 @@ process.stdin.on('end', () => {
 
   const agentLabel = isForcedExplorer ? `explorer "${subagentType}"` : 'implement agent';
 
-  const decision = (isForcedExplorer || isolation === 'worktree') ? 'block' : 'warn';
-  console.log(JSON.stringify({
-    decision,
-    reason: [
+  const blocking = isForcedExplorer || isolation === 'worktree';
+  const message = [
       `LSP PRE-DELEGATION: ${agentLabel} without "## LSP CONTEXT".`,
       '',
       'DO THIS NOW (3 steps, then retry the Agent call):',
@@ -108,6 +106,15 @@ process.stdin.on('end', () => {
       '   - symbolName: defined at file.ts:42, called from a.ts:15',
       '',
       'Then re-launch the same Agent calls with ## LSP CONTEXT included.',
-    ].join('\n'),
-  }));
+  ].join('\n');
+
+  // Until v2.4 the non-blocking branch sent `decision: "warn"`, a value the hook runner does
+  // not know: the JSON was dropped and the reason reached neither the model nor the user.
+  // additionalContext is the documented non-blocking channel to the model.
+  console.log(JSON.stringify(blocking
+    ? { decision: 'block', reason: message }
+    : {
+        systemMessage: 'LSP PRE-DELEGATION: implement agent spawned without "## LSP CONTEXT".',
+        hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: message },
+      }));
 });

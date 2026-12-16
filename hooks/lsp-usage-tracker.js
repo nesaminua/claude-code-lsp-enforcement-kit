@@ -57,6 +57,20 @@ function isAnyError(resp) {
   return false;
 }
 
+// With deferred MCP tools, a ToolSearch that loads LSP schemas is the step bash-grep-block.js
+// asks for; once it ran, LSP is reachable and the grep block turns into a one-time warning.
+function recordToolsLoaded(data) {
+  const text = JSON.stringify([data.tool_input || {}, data.tool_response || {}]);
+  const names = text.match(/mcp__[\w-]+__[\w-]+/g) || [];
+  if (!names.some(isLspProviderTool)) return;
+  if (!fs.existsSync(STATE_DIR)) fs.mkdirSync(STATE_DIR, { recursive: true });
+  const flagPath = getFlagPath();
+  const existing = readFlag(flagPath) || {
+    cwd: process.cwd(), warmup_done: false, nav_count: 0, read_count: 0, read_files: [],
+  };
+  fs.writeFileSync(flagPath, JSON.stringify({ ...existing, tools_loaded: true, timestamp: Date.now() }));
+}
+
 let raw = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', d => { raw += d; });
@@ -64,6 +78,7 @@ process.stdin.on('end', () => {
   try {
     const data = JSON.parse(raw);
     const toolName = data.tool_name || '';
+    if (toolName === 'ToolSearch') { recordToolsLoaded(data); process.exit(0); }
     if (!isLspProviderTool(toolName)) process.exit(0);
 
     const resp = data.tool_response || data.result || {};

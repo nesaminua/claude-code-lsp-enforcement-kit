@@ -38,6 +38,9 @@ EXPECTED_HOOKS=(
   lsp-pre-delegation.js
   lsp-session-reset.js
   lsp-usage-tracker.js
+  big-read-guard.js
+  reread-guard.js
+  bash-big-read-guard.js
 )
 installed=0; missing=()
 for h in "${EXPECTED_HOOKS[@]}"; do
@@ -46,8 +49,8 @@ done
 helper_ok="no"
 if [ -f "$HOOKS_DIR/lib/detect-lsp-provider.js" ]; then helper_ok="yes"; fi
 
-status="ok"; [ $installed -eq 7 ] || status="bad"
-printf '  Hook files:          %s %d/7 ' "$(check $status)" "$installed"
+status="ok"; [ $installed -eq ${#EXPECTED_HOOKS[@]} ] || status="bad"
+printf '  Hook files:          %s %d/%d ' "$(check $status)" "$installed" "${#EXPECTED_HOOKS[@]}"
 [ ${#missing[@]} -gt 0 ] && printf '%s(missing: %s)%s' "$DIM" "${missing[*]}" "$NC"
 echo
 printf '  Shared lib/helper:   %s %s\n' "$(check $([ "$helper_ok" = "yes" ] && echo ok || echo bad))" "$helper_ok"
@@ -70,19 +73,26 @@ eval "$(node -e "
   console.log('PRE_BASH=' + count(pre, 'bash-grep-block.js'));
   console.log('PRE_READ=' + count(pre, 'lsp-first-read-guard.js'));
   console.log('PRE_AGENT=' + count(pre, 'lsp-pre-delegation.js'));
+  console.log('PRE_BIGREAD=' + count(pre, '/big-read-guard.js'));
+  console.log('PRE_REREAD=' + count(pre, 'reread-guard.js'));
+  console.log('PRE_BASHREAD=' + count(pre, 'bash-big-read-guard.js'));
   console.log('POST_TRACKER=' + count(post, 'lsp-usage-tracker.js'));
+  console.log('POST_REREAD=' + count(post, 'reread-guard.js'));
   console.log('SESSION_RESET=' + count(start, 'lsp-session-reset.js'));
-" 2>/dev/null || echo 'PRE_GREP=0 PRE_GLOB=0 PRE_BASH=0 PRE_READ=0 PRE_AGENT=0 POST_TRACKER=0 SESSION_RESET=0')"
+" 2>/dev/null || echo 'PRE_GREP=0 PRE_GLOB=0 PRE_BASH=0 PRE_READ=0 PRE_AGENT=0 PRE_BIGREAD=0 PRE_REREAD=0 PRE_BASHREAD=0 POST_TRACKER=0 POST_REREAD=0 SESSION_RESET=0')"
 
-total_pre=$((PRE_GREP + PRE_GLOB + PRE_BASH + PRE_READ + PRE_AGENT))
+total_pre=$((PRE_GREP + PRE_GLOB + PRE_BASH + PRE_READ + PRE_AGENT + PRE_BIGREAD + PRE_REREAD + PRE_BASHREAD))
+total_post=$((POST_TRACKER + POST_REREAD))
 registered_all=0
 [ $PRE_GREP -ge 1 ] && [ $PRE_GLOB -ge 1 ] && [ $PRE_BASH -ge 1 ] && \
   [ $PRE_READ -ge 1 ] && [ $PRE_AGENT -ge 1 ] && \
-  [ $POST_TRACKER -ge 1 ] && [ $SESSION_RESET -ge 1 ] && registered_all=1
+  [ $PRE_BIGREAD -ge 1 ] && [ $PRE_REREAD -ge 1 ] && [ $PRE_BASHREAD -ge 1 ] && \
+  [ $POST_TRACKER -ge 2 ] && [ $POST_REREAD -ge 1 ] && [ $SESSION_RESET -ge 1 ] && registered_all=1
 
 printf '  Settings registered: %s PreToolUse(%d) PostToolUse(%d) SessionStart(%d)\n' \
   "$(check $([ $registered_all -eq 1 ] && echo ok || echo bad))" \
-  "$total_pre" "$POST_TRACKER" "$SESSION_RESET"
+  "$total_pre" "$total_post" "$SESSION_RESET"
+[ $POST_TRACKER -lt 2 ] && printf '  %s(lsp-usage-tracker.js needs a second PostToolUse entry for ToolSearch: re-run the installer)%s\n' "$DIM" "$NC"
 
 # 3. Detected LSP providers via the helper (if present)
 if [ -f "$HOOKS_DIR/lib/detect-lsp-provider.js" ]; then
@@ -128,22 +138,22 @@ if [ -n "$CWD_HASH" ] && [ -f "$FLAG" ]; then
   if [ "$WARMUP_DONE" = "yes" ] && [ "$NAV_COUNT" -ge 2 ]; then
     echo "  ${GREEN}✓${NC} Surgical mode active — all Reads unlimited for this session."
   elif [ "$WARMUP_DONE" = "yes" ] && [ "$NAV_COUNT" -ge 1 ]; then
-    echo "  ${YELLOW}!${NC} Gate 4 open (reads 4-5 allowed). Make 1 more LSP nav call to unlock surgical mode."
+    echo "  ${YELLOW}!${NC} 1 nav call so far. One more LSP nav call turns on surgical mode."
   elif [ "$WARMUP_DONE" = "yes" ]; then
-    echo "  ${YELLOW}!${NC} Warmup done, but 0 navigation calls. Gate 3 warn / Gate 4 block on next reads."
+    echo "  ${YELLOW}!${NC} Warmup done, but 0 navigation calls. The next code Reads get a one-time nudge."
   else
-    echo "  ${YELLOW}!${NC} Not warmed up. Gate 1 will block the first Read of a code file."
+    echo "  ${YELLOW}!${NC} Not warmed up. The first code Read gets a one-time nudge; a code-symbol grep in Bash is blocked."
   fi
 else
-  echo "  ${DIM}No state file for this cwd yet. First Read of a code file will trigger Gate 1 warmup.${NC}"
+  echo "  ${DIM}No state file for this cwd yet. The first code Read gets the Gate 1 warmup nudge.${NC}"
   [ -n "$CWD_HASH" ] && echo "  ${DIM}Expected path: $FLAG${NC}"
 fi
 
 echo
 echo "${BOLD}Diagnostic summary${NC}"
 echo "------------------"
-[ $installed -eq 7 ] && [ $registered_all -eq 1 ] && [ "$helper_ok" = "yes" ] && {
-  echo "  ${GREEN}All checks passed.${NC} Enforcement is active. Try Grep(\"SomeSymbol\") to verify blocking."
+[ $installed -eq ${#EXPECTED_HOOKS[@]} ] && [ $registered_all -eq 1 ] && [ "$helper_ok" = "yes" ] && {
+  echo "  ${GREEN}All checks passed.${NC} Enforcement is active. Try Grep(\"SomeSymbol\") to see the one-time nudge."
   exit 0
 }
 echo "  ${RED}Issues detected.${NC} Re-run 'bash install.sh' to fix missing components."

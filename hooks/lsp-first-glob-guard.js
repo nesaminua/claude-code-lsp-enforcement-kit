@@ -4,7 +4,7 @@
 /**
  * lsp-first-glob-guard.js — PreToolUse hook (matcher: Glob)
  *
- * HARD BLOCK: Glob patterns that search for code symbols by filename.
+ * Warn-once nudge: Glob patterns that search for code symbols by filename.
  * Closes the gap where an agent bypasses lsp-first-guard (Grep matcher)
  * and lsp-first-read-guard (Read matcher) by using Glob to locate files
  * containing a symbol name.
@@ -15,7 +15,7 @@
  *   - Short / all-lowercase:     *modal*, *form*, auth/**
  *   - Config / framework files:  tsconfig.json, next.config.ts
  *
- * Blocked:
+ * Nudged:
  *   - PascalCase symbol:         *UserService*, **\/*Modal.tsx, *TabsClient*
  *   - camelCase symbol:          *createOrder*, *handleSubmit*
  *   - snake_case function (3+):  *get_user_sessions*, *write_audit_log*
@@ -25,14 +25,15 @@
  *   by extension or concept, not for symbol-based search.
  */
 
-const { buildSuggestion, buildStructuredBlockResponse } = require('./lib/detect-lsp-provider');
+const { buildSuggestion } = require('./lib/detect-lsp-provider');
+const { warnOnce, sessionScope } = require('./lib/warn-once');
 
 let raw = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', d => { raw += d; });
 process.stdin.on('end', () => {
   let data;
-  try { data = JSON.parse(raw); } catch { process.exit(0); }
+  try { data = JSON.parse(raw) || {}; } catch { process.exit(0); }
 
   if (data.tool_name !== 'Glob') process.exit(0);
 
@@ -63,7 +64,7 @@ process.stdin.on('end', () => {
   }).join('\n');
 
   const msg =
-    `\n⛔ LSP-FIRST BLOCK: Glob pattern contains ${symbolTokens.length} code symbol(s)\n` +
+    `\nℹ️  LSP-FIRST: Glob pattern contains ${symbolTokens.length} code symbol(s)\n` +
     `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
     `Pattern: ${pattern}\n` +
     `Symbols: ${symbolTokens.join(', ')}\n\n` +
@@ -75,13 +76,13 @@ process.stdin.on('end', () => {
 
   process.stderr.write(msg);
 
-  const intent = /^[A-Z]/.test(symbolTokens[0]) ? 'symbol_search' : 'references';
-  console.log(JSON.stringify(buildStructuredBlockResponse({
-    hook: 'lsp-first-glob-guard',
-    symbols: symbolTokens,
-    intent,
-    reason: `LSP-FIRST: Glob pattern contains code symbol(s) [${symbolTokens.join(', ')}]. Use LSP tools instead of filename-based symbol search.`,
-  })));
+  warnOnce({
+    sessionId: sessionScope(data),
+    key: 'lsp-first-glob',
+    message:
+      `LSP-FIRST: Glob pattern "${pattern}" contains code symbol(s) [${symbolTokens.join(', ')}]. This Glob runs; ` +
+      `symbol lookups belong to LSP (find_workspace_symbols):\n${suggestions}`,
+  });
 });
 
 // Zero-width / formatting chars that would split tokens invisibly and

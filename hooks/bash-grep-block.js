@@ -2,11 +2,28 @@
 'use strict';
 
 // bash-grep-block.js — PreToolUse hook (matcher: Bash)
-// Blocks grep/rg/ag/ack with code symbols in shell commands.
-// Suggests LSP equivalent for the active provider (cclsp / Serena / ...).
-// Allows: git grep, non-code paths, non-code file types.
+// grep/rg/ag/ack with code symbols over code paths. BLOCKS only while LSP is not ready this
+// session (no successful LSP call, no ToolSearch that loaded the LSP tools): the fix is one call.
+// Once LSP is ready it WARNS once per session: 244 blocks in 5 days of telemetry, each
+// block + retry cost more than the grep it prevented. Subagents are never blocked, they have
+// no ToolSearch to run. Allows silently: git grep, non-code paths, non-code file types.
 
-const { buildSuggestion, buildStructuredBlockResponse } = require('./lib/detect-lsp-provider');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { buildSuggestion, buildPreloadLine, buildStructuredBlockResponse } = require('./lib/detect-lsp-provider');
+const { warnOnce, sessionScope } = require('./lib/warn-once');
+
+// Same flag lsp-usage-tracker.js writes and lsp-session-reset.js clears at session start.
+function lspReady() {
+  const hash = crypto.createHash('md5').update(process.cwd()).digest('hex').slice(0, 12);
+  try {
+    const flag = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'state', `lsp-ready-${hash}`), 'utf8'));
+    if (Date.now() - (flag.timestamp || 0) > 24 * 60 * 60 * 1000) return false;
+    return Boolean(flag.warmup_done || flag.tools_loaded);
+  } catch { return false; }
+}
 
 // Zero-width / formatting chars that would split tokens invisibly and
 // bypass ASCII regex symbol detection.
@@ -17,7 +34,7 @@ process.stdin.setEncoding('utf8');
 process.stdin.on('data', d => { raw += d; });
 process.stdin.on('end', () => {
   let data;
-  try { data = JSON.parse(raw); } catch { process.exit(0); }
+  try { data = JSON.parse(raw) || {}; } catch { process.exit(0); }
   if (data.tool_name !== 'Bash') process.exit(0);
 
   // String coercion: non-string command would throw on .trim() and fail-open.
@@ -108,16 +125,27 @@ process.stdin.on('end', () => {
     return `  ${sym}:\n${buildSuggestion(sym, intent, '    ')}`;
   }).join('\n');
 
-  process.stderr.write(
-    `\n⛔ LSP-FIRST: Blocked grep/rg — found ${symbols.length} code symbol(s): ${symbols.join(', ')}\n` +
-    `LSP is always connected. Use:\n${suggestions}\n\n`
-  );
+  if (data.agent_id || lspReady()) {
+    warnOnce({
+      sessionId: sessionScope(data),
+      key: 'bash-grep-symbols',
+      message:
+        `LSP-FIRST: grep pattern contains code symbol(s) [${symbols.join(', ')}]. This grep runs; ` +
+        `for symbols LSP is exact and cheaper:\n${suggestions}`,
+    });
+    process.exit(0);
+  }
 
+  const preload = buildPreloadLine('  ');
   const intent = /^[A-Z]/.test(symbols[0]) ? 'symbol_search' : 'references';
-  console.log(JSON.stringify(buildStructuredBlockResponse({
+  fs.writeSync(1, JSON.stringify(buildStructuredBlockResponse({
     hook: 'bash-grep-block',
     symbols,
     intent,
-    reason: `LSP-FIRST: Pattern contains code symbols [${symbols.join(', ')}]. Use LSP:\n${suggestions}`,
+    reason:
+      `LSP-FIRST: grep for code symbol(s) [${symbols.join(', ')}] before any LSP call this session. Use LSP:\n${suggestions}` +
+      (preload ? `\nIf the LSP tools are deferred, load them with ONE call first:\n${preload}` : '') +
+      '\nAfter the first LSP call this block becomes a one-time warning. Plain text search is not blocked.',
   })));
+  process.exit(0);
 });
