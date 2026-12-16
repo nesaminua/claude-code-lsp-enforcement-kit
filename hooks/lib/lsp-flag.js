@@ -1,9 +1,9 @@
 'use strict';
 
 // The per-project LSP state file: written by lsp-usage-tracker.js, read by the Read gate and the
-// Bash grep guard, cleared by lsp-session-reset.js. Keyed by the session's cwd from the hook
-// input: the hook process cwd can differ (a `cd` inside the session, a worktree), and the four
-// hooks once hashed different directories.
+// Bash grep guard, cleared by lsp-session-reset.js. Keyed by CLAUDE_PROJECT_DIR, the project root
+// that stays put for the whole session; the input `cwd` follows every `cd`, so a `cd src` used to
+// lose the state. The input cwd is the fallback when the variable is unset.
 
 const fs = require('fs');
 const path = require('path');
@@ -12,8 +12,10 @@ const { stateDir, writePrivate } = require('./state');
 
 const EXPIRY_MS = 24 * 60 * 60 * 1000;
 
+const projectDir = (data) => String(process.env.CLAUDE_PROJECT_DIR || (data && data.cwd) || process.cwd());
+
 function flagPath(data) {
-  const cwd = String((data && data.cwd) || process.cwd());
+  const cwd = projectDir(data);
   const hash = crypto.createHash('md5').update(cwd).digest('hex').slice(0, 12);
   return path.join(stateDir(''), `lsp-ready-${hash}`);
 }
@@ -34,7 +36,7 @@ function clearFlag(data) {
 }
 
 function emptyFlag(data) {
-  return { cwd: String((data && data.cwd) || process.cwd()), warmup_done: false, nav_count: 0, read_count: 0, read_files: [] };
+  return { cwd: projectDir(data), warmup_done: false, nav_count: 0, read_count: 0, read_files: [] };
 }
 
 const lspReady = (data) => {

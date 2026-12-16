@@ -59,7 +59,30 @@ test('DS-1: the installer backs up settings.json before writing it', () => {
   assert.deepEqual(after.env, { A: '1' });
   const backups = fs.readdirSync(path.dirname(settings)).filter((f) => f.startsWith('settings.json.bak-'));
   assert.equal(backups.length, 1);
+  assert.equal(fs.statSync(path.join(path.dirname(settings), backups[0])).mode & 0o077, 0);
   assert.equal(fs.readFileSync(path.join(path.dirname(settings), backups[0]), 'utf8'), '{"env":{"A":"1"}}');
+});
+
+test('DS-11: the backup is private and only the last 3 are kept', () => {
+  const box = sandbox();
+  const dir = path.join(box.home, '.claude');
+  fs.mkdirSync(dir, { recursive: true });
+  for (let i = 0; i < 5; i++) fs.writeFileSync(path.join(dir, `settings.json.bak-2026010${i}T000000`), '{}');
+  fs.writeFileSync(path.join(dir, 'settings.json'), '{"env":{"API_KEY":"x"}}', { mode: 0o600 });
+  install(box);
+  const backups = fs.readdirSync(dir).filter((f) => f.startsWith('settings.json.bak-')).sort();
+  assert.equal(backups.length, 3);
+  const newest = path.join(dir, backups[backups.length - 1]);
+  assert.equal(fs.readFileSync(newest, 'utf8'), '{"env":{"API_KEY":"x"}}');
+  assert.equal(fs.statSync(newest).mode & 0o077, 0);
+});
+
+test('R2-3: a re-run that changes nothing writes no backup', () => {
+  const box = sandbox();
+  install(box);
+  install(box);
+  const dir = path.join(box.home, '.claude');
+  assert.equal(fs.readdirSync(dir).filter((f) => f.startsWith('settings.json.bak-')).length, 0);
 });
 
 test('DS-7: a kit hook under a customised matcher is not added twice', () => {

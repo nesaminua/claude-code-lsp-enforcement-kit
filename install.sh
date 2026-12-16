@@ -54,7 +54,7 @@ const preToolUse = [
   { matcher: 'Bash', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/bash-big-read-guard.js' }] },
 ];
 
-// Every LSP provider, standalone or plugin-wrapped (detect-lsp-provider.js getTrackerToolNameRegex).
+// Every LSP provider, standalone or plugin-wrapped: the string getTrackerToolNameRegex() returns.
 const TRACKER = 'node ~/.claude/hooks/lsp-usage-tracker.js';
 const LSP_TOOLS = 'mcp__(plugin_[^_]+_)?(cclsp|serena)__.*';
 const OLD_LSP_TOOLS = 'mcp__cclsp__find_definition|mcp__cclsp__find_references|mcp__cclsp__find_workspace_symbols|mcp__cclsp__find_implementation|mcp__cclsp__get_hover|mcp__cclsp__get_diagnostics|mcp__cclsp__get_incoming_calls|mcp__cclsp__get_outgoing_calls';
@@ -118,12 +118,21 @@ for (const entry of sessionStart) {
   }
 }
 
+const next = JSON.stringify(settings, null, 2);
+if (next === original) {
+  console.log('      settings.json already up to date, not rewritten');
+  process.exit(0);
+}
+// The backup holds whatever settings.json holds (env keys included): private, and only the last 3 kept.
 if (original) {
-  const backup = path + '.bak-' + new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
-  fs.writeFileSync(backup, original);
+  const dir = require('path').dirname(path);
+  const backup = path + '.bak-' + new Date().toISOString().replace(/[-:.]/g, '').slice(0, 18);
+  fs.writeFileSync(backup, original, { mode: 0o600, flag: 'wx' });
+  const backups = fs.readdirSync(dir).filter(f => f.startsWith('settings.json.bak-')).sort();
+  for (const old of backups.slice(0, -3)) fs.unlinkSync(require('path').join(dir, old));
   console.log('      backup: ' + backup);
 }
-fs.writeFileSync(path, JSON.stringify(settings, null, 2));
+fs.writeFileSync(path, next);
 "
 echo "[3/4] settings.json updated (merged, not overwritten)"
 

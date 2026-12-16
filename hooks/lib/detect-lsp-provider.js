@@ -264,10 +264,9 @@ function buildFileWarmupCall(filePath, indent = '  ') {
  */
 function getTrackerToolNameRegex() {
   const tokens = Object.values(PROVIDERS).map(p => p.matchToken);
-  // Match `mcp__<token>__*` OR `mcp__plugin_<anything>_<token>__*`
-  return tokens
-    .map(tok => `mcp__(?:plugin_[^_]+_)?${tok}__`)
-    .join('|');
+  // `mcp__<token>__*` or `mcp__plugin_<plugin>_<token>__*`. The installers write this exact string
+  // as the tracker's PostToolUse matcher (tests/review.test.js R2-4 pins the two together).
+  return `mcp__(plugin_[^_]+_)?(${tokens.join('|')})__.*`;
 }
 
 // Pre-compile plugin-wrapped regexes once at module load (perf: avoid

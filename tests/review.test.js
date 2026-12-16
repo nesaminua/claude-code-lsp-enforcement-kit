@@ -92,6 +92,21 @@ test('CR-9: the hooks read the LSP flag of data.cwd, not of the process cwd', ()
   assert.equal(denied(r), false);
 });
 
+test('R2-1: a cd into a subdirectory keeps the project LSP state (hook cwd follows cd)', () => {
+  const box = sandbox();
+  writeLspFlag(box, { warmup_done: true });
+  const sub = path.join(box.project, 'src');
+  assert.equal(denied(run(box, 'bash-grep-block.js', { ...symbolGrep, cwd: sub }, {}, sub)), false);
+});
+
+test('R2-4: the installed tracker matcher is the one detect-lsp-provider exports', () => {
+  const box = sandbox();
+  spawnSync('bash', [path.join(ROOT, 'install.sh')], { env: { ...process.env, HOME: box.home } });
+  const settings = JSON.parse(fs.readFileSync(path.join(box.home, '.claude', 'settings.json'), 'utf8'));
+  const { getTrackerToolNameRegex } = require('../hooks/lib/detect-lsp-provider');
+  assert.ok(settings.hooks.PostToolUse.some((e) => e.matcher === getTrackerToolNameRegex()));
+});
+
 test('CR-10: after a compact the re-read ledger is gone', () => {
   const box = sandbox();
   const file = path.join(box.project, 'a.ts');

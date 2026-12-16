@@ -24,7 +24,7 @@ function run(box, hook, input, extraEnv = {}, spawnCwd = box.project) {
   const res = spawnSync('node', [path.join(HOOKS, hook)], {
     input: JSON.stringify({ session_id: 'test-session', cwd: box.project, ...input }),
     cwd: spawnCwd,
-    env: { ...process.env, HOME: box.home, USERPROFILE: box.home, TMPDIR: box.tmp, TEMP: box.tmp, TMP: box.tmp, ...extraEnv },
+    env: { ...process.env, HOME: box.home, USERPROFILE: box.home, TMPDIR: box.tmp, TEMP: box.tmp, TMP: box.tmp, CLAUDE_PROJECT_DIR: box.project, ...extraEnv },
     encoding: 'utf8',
     timeout: 10000,
   });

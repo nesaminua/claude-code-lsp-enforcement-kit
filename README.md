@@ -196,9 +196,9 @@ Detection reads user-level Claude Code config (`~/.claude.json`, `~/.claude/sett
                     SessionStart
                     ────────────
 
- New session ──→ [lsp-session-reset.js] ──→ WIPE
-                    clears stale nav_count for current cwd,
-                    forces fresh warmup + re-enforces gates
+ startup/clear ──→ [lsp-session-reset.js] ──→ WIPE LSP state of the project
+ compact ───────→ keeps LSP state, drops re-read ledger + hints
+ any start ─────→ prunes hook state older than a day
 ```
 
 > **v2 note:** versions before v2 had two silent bypass routes that let
@@ -363,7 +363,7 @@ Agent({
 
 ### 6. `lsp-session-reset.js` — Stale State Wiper
 
-**Hook type:** SessionStart | **Matcher:** none (runs on every session start)
+**Hook type:** SessionStart | **Matcher:** none (runs on every start; what it does depends on the `source`: startup, clear, compact, resume)
 
 The Read guard's state file (`~/.claude/state/lsp-ready-<cwd-hash>`) has a 24-hour expiry. Without this hook, a new session inherits yesterday's `nav_count` — and if that count was ≥ 2, the guard is permanently in **surgical mode** for today's session: unlimited Reads with zero LSP calls required. A full bypass of the enforcement chain.
 
@@ -451,7 +451,7 @@ The install script:
 - Creates `~/.claude/state/` for tracking
 - Verifies everything at the end
 - Safe to re-run: entries are deduped by command path (a kit hook you moved to another matcher stays where you put it), so upgrading from any older version just adds what's missing without touching anything else
-- Copies `settings.json` to `settings.json.bak-<timestamp>` before writing, and refuses to touch a `settings.json` that is not valid JSON (comment, trailing comma, BOM) instead of replacing it
+- Copies `settings.json` to a private `settings.json.bak-<timestamp>` before changing it (the last 3 are kept; a re-run with nothing to change writes nothing), and refuses to touch a `settings.json` that is not valid JSON (comment, trailing comma, BOM) instead of replacing it
 
 ### Option 2: Run the script yourself
 
