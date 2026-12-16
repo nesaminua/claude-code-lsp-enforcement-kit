@@ -178,8 +178,10 @@ if ($original -and $next.Trim() -ceq $original.Trim()) {
         # copy inherits the folder's ACL, which on a default profile is the user only.
         $backup = Join-Path $ClaudeDir "settings.json.lsp-kit-bak-$(Get-Date -Format 'yyyyMMddTHHmmssfff')"
         Copy-Item -Path $Settings -Destination $backup
-        Get-ChildItem -Path $ClaudeDir -Filter 'settings.json.lsp-kit-bak-*' | Sort-Object Name |
-            Select-Object -SkipLast 3 | Remove-Item -Force
+        # An early v2.4 build wrote settings.json.bak-<yyyymmddThhmmss[mmm]>: those count as the kit's own too.
+        Get-ChildItem -Path $ClaudeDir -Filter 'settings.json.*' |
+            Where-Object { $_.Name -clike 'settings.json.lsp-kit-bak-*' -or $_.Name -cmatch '^settings\.json\.bak-\d{8}T\d{6}(\d{3})?$' } |
+            Sort-Object Name | Select-Object -SkipLast 3 | Remove-Item -Force
         Write-Host "      backup: $backup"
     }
     $next | Set-Content -Path $Settings -Encoding UTF8

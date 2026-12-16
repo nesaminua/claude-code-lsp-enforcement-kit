@@ -133,6 +133,18 @@ test('CR-15: a whole Read of a big code file gets no Gate 1 nudge (big-read-guar
   assert.match(context(run(box, 'lsp-first-read-guard.js', read(small))), /warmup/i);
 });
 
+test('LR-1: a big whole Read still counts toward Gates 4/5 once LSP is warm', () => {
+  const box = sandbox();
+  writeLspFlag(box, { warmup_done: true, nav_count: 0 });
+  const big = path.join(box.project, 'src', 'big.ts');
+  fs.writeFileSync(big, lines(400));
+  run(box, 'lsp-first-read-guard.js', read(big));
+  run(box, 'lsp-first-read-guard.js', read(big));
+  const crypto = require('crypto');
+  const flagFile = path.join(box.home, '.claude', 'state', `lsp-ready-${crypto.createHash('md5').update(box.project).digest('hex').slice(0, 12)}`);
+  assert.equal(JSON.parse(fs.readFileSync(flagFile, 'utf8')).read_count, 1);
+});
+
 test('CR-10: after a compact the re-read ledger is gone', () => {
   const box = sandbox();
   const file = path.join(box.project, 'a.ts');

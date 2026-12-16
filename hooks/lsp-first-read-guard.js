@@ -69,13 +69,13 @@ process.stdin.on('end', () => {
   if (ALLOW_TEST_PATTERNS.test(filePath)) process.exit(0);
   if (!CODE_EXTENSIONS.test(filePath)) process.exit(0);
 
-  // A whole Read of a big file is big-read-guard.js's (it refuses it), and a hint on a refused call may
-  // never reach the model while its once-per-session key is spent: count nothing, say nothing here.
-  const whole = data.tool_input?.offset === undefined && data.tool_input?.limit === undefined;
-  if (whole && big.lineCount(path.resolve(data.cwd || process.cwd(), filePath)).lines > big.MAX_LINES) process.exit(0);
   const flag = lspFlag.readFlag(data);
 
   if (!flag || !flag.warmup_done) {
+    // big-read-guard.js refuses a whole Read of a big file, and a hint on a refused call may never reach
+    // the model while its once-per-session key is spent: keep the warmup hint for a Read that runs.
+    const whole = data.tool_input?.offset === undefined && data.tool_input?.limit === undefined;
+    if (whole && big.lineCount(path.resolve(data.cwd || process.cwd(), filePath)).lines > big.MAX_LINES) process.exit(0);
     const warmupLines = buildWarmupInstructions('  ').join('\n');
     const concrete = buildConcreteCall(filePath);
     nudge('lsp-read-warmup',

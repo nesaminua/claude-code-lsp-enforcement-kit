@@ -130,7 +130,9 @@ if (original) {
   const prefix = 'settings.json.lsp-kit-bak-';
   const backup = require('path').join(dir, prefix + new Date().toISOString().replace(/[-:.]/g, '').slice(0, 18));
   fs.writeFileSync(backup, original, { mode: 0o600, flag: 'wx' });
-  const backups = fs.readdirSync(dir).filter(f => f.startsWith(prefix)).sort();
+  // An early v2.4 build wrote settings.json.bak-<yyyymmddThhmmss[mmm]>: those count as the kit's own too.
+  const kitBackup = f => f.startsWith(prefix) || /^settings\\.json\\.bak-\\d{8}T\\d{6}(\\d{3})?$/.test(f);
+  const backups = fs.readdirSync(dir).filter(kitBackup).sort();
   for (const old of backups.slice(0, -3)) fs.unlinkSync(require('path').join(dir, old));
   console.log('      backup: ' + backup);
 }

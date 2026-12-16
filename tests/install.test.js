@@ -69,10 +69,13 @@ test('DS-11: the backup is private, only the last 3 kit backups are kept, hand-m
   const dir = path.join(box.home, '.claude');
   fs.mkdirSync(dir, { recursive: true });
   for (let i = 0; i < 5; i++) fs.writeFileSync(path.join(dir, `${BACKUP}2026010${i}T000000000`), '{}');
+  // Backups an early v2.4 build wrote under the plain .bak- prefix count as the kit's own.
+  fs.writeFileSync(path.join(dir, 'settings.json.bak-20261216T134000123'), '{}');
   fs.writeFileSync(path.join(dir, 'settings.json.bak-zz-mine'), '{"mine":1}');
   fs.writeFileSync(path.join(dir, 'settings.json'), '{"env":{"API_KEY":"x"}}', { mode: 0o600 });
   install(box);
   assert.ok(fs.existsSync(path.join(dir, 'settings.json.bak-zz-mine')));
+  assert.equal(fs.existsSync(path.join(dir, 'settings.json.bak-20261216T134000123')), false);
   const backups = fs.readdirSync(dir).filter((f) => f.startsWith(BACKUP)).sort();
   assert.equal(backups.length, 3);
   const newest = path.join(dir, backups[backups.length - 1]);
