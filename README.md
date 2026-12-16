@@ -451,7 +451,7 @@ The install script:
 - Creates `~/.claude/state/` for tracking
 - Verifies everything at the end
 - Safe to re-run: entries are deduped by command path (a kit hook you moved to another matcher stays where you put it), so upgrading from any older version just adds what's missing without touching anything else
-- Copies `settings.json` to a private `settings.json.bak-<timestamp>` before changing it (the last 3 are kept; a re-run with nothing to change writes nothing), and refuses to touch a `settings.json` that is not valid JSON (comment, trailing comma, BOM) instead of replacing it
+- Copies `settings.json` to a private `settings.json.lsp-kit-bak-<timestamp>` before changing it (the kit's last 3 are kept, your own backups are never touched; a re-run with nothing to change writes nothing), and refuses to touch a `settings.json` that is not valid JSON (comment, trailing comma, BOM) instead of replacing it
 
 ### Option 2: Run the script yourself
 

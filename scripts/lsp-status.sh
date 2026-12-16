@@ -110,11 +110,12 @@ if [ -f "$HOOKS_DIR/lib/detect-lsp-provider.js" ]; then
 fi
 
 # 4. Current cwd state file
-CWD_HASH=$(node -e "console.log(require('crypto').createHash('md5').update(process.cwd()).digest('hex').slice(0,12))" 2>/dev/null || echo "")
+# Same key as hooks/lib/lsp-flag.js: the project root, not the directory the script runs in.
+CWD_HASH=$(node -e "console.log(require('crypto').createHash('md5').update(process.env.CLAUDE_PROJECT_DIR || process.cwd()).digest('hex').slice(0,12))" 2>/dev/null || echo "")
 FLAG="$STATE_DIR/lsp-ready-$CWD_HASH"
 
 echo
-echo "${BOLD}State for current cwd${NC} ($(pwd))"
+echo "${BOLD}State for the project${NC} (${CLAUDE_PROJECT_DIR:-$(pwd)})"
 echo "------------------------"
 if [ -n "$CWD_HASH" ] && [ -f "$FLAG" ]; then
   eval "$(node -e "

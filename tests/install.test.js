@@ -8,6 +8,7 @@ const { spawnSync } = require('child_process');
 const { sandbox } = require('./helpers');
 
 const ROOT = path.join(__dirname, '..');
+const BACKUP = 'settings.json.lsp-kit-bak-';
 
 function install(box) {
   const r = spawnSync('bash', [path.join(ROOT, 'install.sh')], {
@@ -57,20 +58,22 @@ test('DS-1: the installer backs up settings.json before writing it', () => {
   fs.writeFileSync(settings, '{"env":{"A":"1"}}');
   const { settings: after } = install(box);
   assert.deepEqual(after.env, { A: '1' });
-  const backups = fs.readdirSync(path.dirname(settings)).filter((f) => f.startsWith('settings.json.bak-'));
+  const backups = fs.readdirSync(path.dirname(settings)).filter((f) => f.startsWith(BACKUP));
   assert.equal(backups.length, 1);
   assert.equal(fs.statSync(path.join(path.dirname(settings), backups[0])).mode & 0o077, 0);
   assert.equal(fs.readFileSync(path.join(path.dirname(settings), backups[0]), 'utf8'), '{"env":{"A":"1"}}');
 });
 
-test('DS-11: the backup is private and only the last 3 are kept', () => {
+test('DS-11: the backup is private, only the last 3 kit backups are kept, hand-made ones stay', () => {
   const box = sandbox();
   const dir = path.join(box.home, '.claude');
   fs.mkdirSync(dir, { recursive: true });
-  for (let i = 0; i < 5; i++) fs.writeFileSync(path.join(dir, `settings.json.bak-2026010${i}T000000`), '{}');
+  for (let i = 0; i < 5; i++) fs.writeFileSync(path.join(dir, `${BACKUP}2026010${i}T000000000`), '{}');
+  fs.writeFileSync(path.join(dir, 'settings.json.bak-zz-mine'), '{"mine":1}');
   fs.writeFileSync(path.join(dir, 'settings.json'), '{"env":{"API_KEY":"x"}}', { mode: 0o600 });
   install(box);
-  const backups = fs.readdirSync(dir).filter((f) => f.startsWith('settings.json.bak-')).sort();
+  assert.ok(fs.existsSync(path.join(dir, 'settings.json.bak-zz-mine')));
+  const backups = fs.readdirSync(dir).filter((f) => f.startsWith(BACKUP)).sort();
   assert.equal(backups.length, 3);
   const newest = path.join(dir, backups[backups.length - 1]);
   assert.equal(fs.readFileSync(newest, 'utf8'), '{"env":{"API_KEY":"x"}}');
@@ -82,7 +85,7 @@ test('R2-3: a re-run that changes nothing writes no backup', () => {
   install(box);
   install(box);
   const dir = path.join(box.home, '.claude');
-  assert.equal(fs.readdirSync(dir).filter((f) => f.startsWith('settings.json.bak-')).length, 0);
+  assert.equal(fs.readdirSync(dir).filter((f) => f.startsWith(BACKUP)).length, 0);
 });
 
 test('DS-7: a kit hook under a customised matcher is not added twice', () => {

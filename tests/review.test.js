@@ -107,6 +107,32 @@ test('R2-4: the installed tracker matcher is the one detect-lsp-provider exports
   assert.ok(settings.hooks.PostToolUse.some((e) => e.matcher === getTrackerToolNameRegex()));
 });
 
+test('R3-2: install.ps1 writes the same tracker matcher as install.sh', () => {
+  const ps1 = fs.readFileSync(path.join(ROOT, 'install.ps1'), 'utf8');
+  const { getTrackerToolNameRegex } = require('../hooks/lib/detect-lsp-provider');
+  assert.match(ps1, new RegExp(`\\$LspTools\\s*=\\s*'${getTrackerToolNameRegex().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'`));
+});
+
+test('R3-1: lsp-status.sh finds the project state from a subdirectory', () => {
+  const box = sandbox();
+  spawnSync('bash', [path.join(ROOT, 'install.sh')], { env: { ...process.env, HOME: box.home } });
+  writeLspFlag(box, { warmup_done: true, nav_count: 3 });
+  const r = spawnSync('bash', [path.join(ROOT, 'scripts', 'lsp-status.sh')], {
+    cwd: path.join(box.project, 'src'), env: { ...process.env, HOME: box.home, CLAUDE_PROJECT_DIR: box.project }, encoding: 'utf8',
+  });
+  assert.match(r.stdout, /Warmup done:\s+yes/);
+});
+
+test('CR-15: a whole Read of a big code file gets no Gate 1 nudge (big-read-guard refuses it)', () => {
+  const box = sandbox();
+  const big = path.join(box.project, 'src', 'big.ts');
+  const small = path.join(box.project, 'src', 'small.ts');
+  fs.writeFileSync(big, lines(400));
+  fs.writeFileSync(small, 'export const x = 1;\n');
+  assert.equal(context(run(box, 'lsp-first-read-guard.js', read(big))), '');
+  assert.match(context(run(box, 'lsp-first-read-guard.js', read(small))), /warmup/i);
+});
+
 test('CR-10: after a compact the re-read ledger is gone', () => {
   const box = sandbox();
   const file = path.join(box.project, 'a.ts');

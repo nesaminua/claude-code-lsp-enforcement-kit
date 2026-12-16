@@ -120,21 +120,23 @@ for (const entry of sessionStart) {
 
 const next = JSON.stringify(settings, null, 2);
 if (next === original) {
-  console.log('      settings.json already up to date, not rewritten');
+  console.log('[3/4] settings.json already up to date, not rewritten');
   process.exit(0);
 }
-// The backup holds whatever settings.json holds (env keys included): private, and only the last 3 kept.
+// The backup holds whatever settings.json holds (env keys included): private, and only the kit's own
+// last 3 are kept. Its own prefix, so a backup the user made by hand is never pruned.
 if (original) {
   const dir = require('path').dirname(path);
-  const backup = path + '.bak-' + new Date().toISOString().replace(/[-:.]/g, '').slice(0, 18);
+  const prefix = 'settings.json.lsp-kit-bak-';
+  const backup = require('path').join(dir, prefix + new Date().toISOString().replace(/[-:.]/g, '').slice(0, 18));
   fs.writeFileSync(backup, original, { mode: 0o600, flag: 'wx' });
-  const backups = fs.readdirSync(dir).filter(f => f.startsWith('settings.json.bak-')).sort();
+  const backups = fs.readdirSync(dir).filter(f => f.startsWith(prefix)).sort();
   for (const old of backups.slice(0, -3)) fs.unlinkSync(require('path').join(dir, old));
   console.log('      backup: ' + backup);
 }
 fs.writeFileSync(path, next);
+console.log('[3/4] settings.json updated (merged, not overwritten)');
 "
-echo "[3/4] settings.json updated (merged, not overwritten)"
 
 # 4. Verify
 echo "[4/4] Verifying..."

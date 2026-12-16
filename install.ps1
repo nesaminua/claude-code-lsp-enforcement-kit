@@ -170,19 +170,21 @@ foreach ($entry in $sessionStart) {
 $next = $settings | ConvertTo-Json -Depth 10
 $original = if (Test-Path $Settings) { Get-Content -Path $Settings -Raw } else { '' }
 if ($original -and $next.Trim() -ceq $original.Trim()) {
-    Write-Host '      settings.json already up to date, not rewritten'
+    Write-Host '[3/4] settings.json already up to date, not rewritten'
 } else {
     # The backup holds whatever settings.json holds (env keys included); only the last 3 are kept.
     if ($original) {
-        $backup = "$Settings.bak-$(Get-Date -Format 'yyyyMMddTHHmmss')"
+        # Own prefix, so a backup the user made by hand is never pruned. Windows has no 0600: the
+        # copy inherits the folder's ACL, which on a default profile is the user only.
+        $backup = Join-Path $ClaudeDir "settings.json.lsp-kit-bak-$(Get-Date -Format 'yyyyMMddTHHmmssfff')"
         Copy-Item -Path $Settings -Destination $backup
-        Get-ChildItem -Path $ClaudeDir -Filter 'settings.json.bak-*' | Sort-Object Name |
+        Get-ChildItem -Path $ClaudeDir -Filter 'settings.json.lsp-kit-bak-*' | Sort-Object Name |
             Select-Object -SkipLast 3 | Remove-Item -Force
         Write-Host "      backup: $backup"
     }
     $next | Set-Content -Path $Settings -Encoding UTF8
+    Write-Host '[3/4] settings.json updated (merged, not overwritten)'
 }
-Write-Host '[3/4] settings.json updated (merged, not overwritten)'
 
 # 4. Verify
 Write-Host '[4/4] Verifying...'
