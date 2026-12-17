@@ -4,7 +4,8 @@
 // lsp-first-guard.js — PreToolUse hook (matcher: Grep)
 // Grep on code symbols runs; one nudge per session points at the LSP equivalent for the active provider.
 
-const { buildSuggestion, buildPreloadLine, detectProviders } = require('./lib/detect-lsp-provider');
+const { buildPreloadLine, detectProviders } = require('./lib/detect-lsp-provider');
+const { buildGrepSuggestion } = require('./lib/grep-suggestion');
 const { warnOnce, sessionScope } = require('./lib/warn-once');
 
 let raw = '';
@@ -50,10 +51,7 @@ process.stdin.on('end', () => {
   // LSP can't search for literals — allow Grep for multi-string lookup.
   if (parts.length >= 2 && nonSymbolParts.length > 0) process.exit(0);
 
-  const suggestions = symbolParts.map(sym => {
-    const intent = /^[A-Z]/.test(sym) ? 'symbol_search' : 'references';
-    return `  ${sym}:\n${buildSuggestion(sym, intent, '    ')}`;
-  }).join('\n');
+  const suggestions = symbolParts.map(sym => `  ${sym}:\n${buildGrepSuggestion(sym, '    ')}`).join('\n');
   const preload = buildPreloadLine('  ');
 
   warnOnce({

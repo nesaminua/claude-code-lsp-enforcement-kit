@@ -9,7 +9,8 @@
 // Allows silently: git grep, non-code paths, non-code file types.
 
 const fs = require('fs');
-const { buildSuggestion, buildPreloadLine, buildStructuredBlockResponse, detectProviders } = require('./lib/detect-lsp-provider');
+const { buildPreloadLine, buildStructuredBlockResponse, detectProviders } = require('./lib/detect-lsp-provider');
+const { buildGrepSuggestion, grepSteps } = require('./lib/grep-suggestion');
 const { warnOnce, sessionScope, bump } = require('./lib/warn-once');
 const { lspReady } = require('./lib/lsp-flag');
 
@@ -121,10 +122,7 @@ process.stdin.on('end', () => {
   // no LSP provider here (no server for the project's language): an LSP hint is only noise
   if (detectProviders().length === 0) process.exit(0);
 
-  const suggestions = symbols.map(sym => {
-    const intent = /^[A-Z]/.test(sym) ? 'symbol_search' : 'references';
-    return `  ${sym}:\n${buildSuggestion(sym, intent, '    ')}`;
-  }).join('\n');
+  const suggestions = symbols.map(sym => `  ${sym}:\n${buildGrepSuggestion(sym, '    ')}`).join('\n');
 
   const preload = buildPreloadLine('  ');
   const preloadHint = preload ? `\nIf the LSP tools are deferred, load them with ONE call first:\n${preload}` : '';
@@ -139,11 +137,11 @@ process.stdin.on('end', () => {
     process.exit(0);
   }
 
-  const intent = /^[A-Z]/.test(symbols[0]) ? 'symbol_search' : 'references';
   fs.writeSync(1, JSON.stringify(buildStructuredBlockResponse({
     hook: 'bash-grep-block',
     symbols,
-    intent,
+    intent: 'find_and_references',
+    suggestionsFor: grepSteps,
     reason:
       `LSP-FIRST: grep for code symbol(s) [${symbols.join(', ')}] before any LSP call this session. Use LSP:\n${suggestions}` +
       preloadHint +

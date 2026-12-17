@@ -118,6 +118,8 @@ test('scope: with the built-in LSP the Grep hint names no cclsp tool', () => {
   const out = context(r);
   assert.match(out, /LSP\(operation: "/);
   assert.doesNotMatch(out, /find_references|find_definition|find_workspace_symbols|cclsp|Serena/);
+  assert.ok(out.includes('find: LSP(operation: "workspaceSymbol", query: "handleSubmit"'));
+  assert.ok(out.includes('uses: LSP(operation: "findReferences", filePath: <file from find>, line: <line from find>, character: <character from find>)'));
 });
 
 test('scope: a plugin whose language server is not installed counts nowhere', () => {

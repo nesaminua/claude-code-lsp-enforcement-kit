@@ -436,14 +436,17 @@ function buildStructuredSuggestions(symbol, intent) {
  * @param {string[]} params.symbols  detected code symbols from user input
  * @param {string} params.intent     navigation intent for suggestions
  * @param {string} params.reason     human-readable reason (goes into `permissionDecisionReason`)
+ * @param {function} [params.suggestionsFor]  symbol -> structured suggestions; defaults to
+ *                                   buildStructuredSuggestions(symbol, intent)
  * @returns {object} JSON-serialisable block response
  */
-function buildStructuredBlockResponse({ hook, symbols, intent, reason }) {
+function buildStructuredBlockResponse({ hook, symbols, intent, reason, suggestionsFor }) {
   const providers = detectProviders();
   const suggestions = [];
   const symbolList = Array.isArray(symbols) ? symbols : [];
   for (const sym of symbolList) {
-    for (const s of buildStructuredSuggestions(sym, intent)) {
+    const built = suggestionsFor ? suggestionsFor(sym) : buildStructuredSuggestions(sym, intent);
+    for (const s of built) {
       suggestions.push({ symbol: String(sym), ...s });
     }
   }
