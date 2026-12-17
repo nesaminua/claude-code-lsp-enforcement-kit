@@ -4,18 +4,29 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 
 ## [Unreleased]
 
+## [2.6.1] — 2026-12-17
+
+### Changed
+- **Built-in LSP detection** counts a `*-lsp` plugin only with its language server on PATH (`typescript-language-server`, `pyright-langserver`, `gopls`, `rust-analyzer`), so a plugin enabled without its server no longer gets grep refused.
+
+### Fixed
+- The Read-3 warning no longer names cclsp with the built-in LSP.
+- The no-server test sets its own PATH, so a server installed on the test machine cannot make it pass by accident.
+
+Thanks to @mygrexit (#15).
+
 ## [2.6.0] — 2026-12-17
 
 ### Added
 - **Plugin install:** `.claude-plugin/` and `hooks/hooks.json`, so the kit installs with `/plugin install`. A test checks that hooks.json registers the same hooks as install.sh.
 
 ### Changed
-- **Built-in LSP detection** merges `enabledPlugins` from user, project, local and managed settings (plus `managed-settings.d`), and counts a plugin only in a project it can serve, by its project files, and only with its language server on PATH. Unknown `*-lsp` plugins count nowhere.
+- **Built-in LSP detection** merges `enabledPlugins` from user, project, local and managed settings (plus `managed-settings.d`), and counts a plugin only in a project it can serve, by its project files. Unknown `*-lsp` plugins count nowhere.
 - **No LSP, no hints:** where no provider is found, the grep, Glob, Read and pre-delegation hooks stay silent instead of suggesting an install.
 
 ### Fixed
 - **`lsp-pre-delegation.js`** named fixed cclsp calls with the built-in LSP tool, and refused worktree agents on machines with no LSP at all. It now names the active provider's calls and stays silent without one.
-- Read hints no longer name cclsp tools, also the Read-3 warning.
+- Read hints no longer name cclsp tools.
 
 Thanks to @mygrexit (#14).
 
@@ -147,7 +158,8 @@ Initial release.
 - `rules/lsp-first.md` — CLAUDE.md rule for LSP-first navigation.
 - `install.sh` — idempotent installer with `settings.json` merge.
 
-[Unreleased]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.1...HEAD
+[2.6.1]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.5.0...v2.6.0
 [2.2.0]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.0.0...v2.1.0
