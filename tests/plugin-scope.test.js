@@ -124,7 +124,8 @@ test('scope: a plugin whose language server is not installed counts nowhere', ()
   const box = builtinBox();
   fs.unlinkSync(path.join(box.bin, 'typescript-language-server'));
   fs.unlinkSync(path.join(box.bin, 'pyright-langserver'));
-  assert.equal(denied(run(box, 'bash-grep-block.js', symbolGrep)), false);
+  // Only the sandbox bin, so a server installed on the machine running the tests cannot stand in.
+  assert.equal(denied(run(box, 'bash-grep-block.js', symbolGrep, { PATH: box.bin })), false);
 });
 
 test('scope: the Read-3 warning names no cclsp call with the built-in LSP', () => {

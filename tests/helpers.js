@@ -28,7 +28,7 @@ function sandbox() {
 }
 
 function run(box, hook, input, extraEnv = {}, spawnCwd = box.project) {
-  const res = spawnSync('node', [path.join(HOOKS, hook)], {
+  const res = spawnSync(process.execPath, [path.join(HOOKS, hook)], {
     input: JSON.stringify({ session_id: 'test-session', cwd: box.project, ...input }),
     cwd: spawnCwd,
     env: { ...process.env, HOME: box.home, USERPROFILE: box.home, TMPDIR: box.tmp, TEMP: box.tmp, TMP: box.tmp, CLAUDE_PROJECT_DIR: box.project, LSP_KIT_MANAGED_DIR: path.join(box.root, 'managed'), PATH: `${box.bin}${path.delimiter}${process.env.PATH}`, ...extraEnv },
