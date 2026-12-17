@@ -151,7 +151,8 @@ Aggregate from a week of development across 2 TypeScript projects (April 2026, v
 
 v2.1 introduces **provider-aware block messages**. The kit detects which LSP MCP server(s) you have installed and tailors its suggestions accordingly:
 
-- [**cclsp**](https://github.com/ktnyt/cclsp) — standalone MCP server or bundled via the `typescript-lsp` Claude Code plugin. Suggestions use `mcp__cclsp__find_definition`, `find_references`, `find_workspace_symbols`, etc.
+- **Claude Code's built-in `LSP` tool** (since v2.5) — fed by the official `*-lsp` plugins (`typescript-lsp`, `pyright-lsp`, `gopls-lsp`, `rust-analyzer-lsp`, ...). Detected from `enabledPlugins`. Suggestions use `LSP(operation: "workspaceSymbol", query: ...)`, `findReferences`, `documentSymbol`, and the preload is `ToolSearch("select:LSP")`.
+- [**cclsp**](https://github.com/ktnyt/cclsp) — standalone MCP server. Suggestions use `mcp__cclsp__find_definition`, `find_references`, `find_workspace_symbols`, etc. Its last commit was in February 2026, so the built-in tool is the default now.
 - [**Serena**](https://github.com/oraios/serena) — high-level symbol MCP server (MIT, by Oraios AI). Multi-language support (Python, Go, Rust, Java, TypeScript, Vue, and more via its bundled `solidlsp` wrapper). Suggestions use `mcp__serena__find_symbol`, `find_referencing_symbols`, `get_symbols_overview`.
 - **Both installed** — suggestions show entries for both providers.
 - **Neither installed** — generic fallback with install hints for both.
@@ -386,9 +387,11 @@ Session start
 
 **Safety:** the hook only deletes the flag for the current cwd — other projects' state files are left alone. Failure is silent (never blocks session start).
 
+**Preload at start (v2.5):** on every start but `resume` it also returns the ToolSearch preload line for the detected providers as `additionalContext`, so a session with deferred LSP tools loads them before its first search instead of being refused one grep. It is a few hundred tokens in the cached prefix.
+
 ### 7. `lsp-usage-tracker.js` — State Tracker
 
-**Hook type:** PostToolUse | **Matcher:** every cclsp or Serena tool, standalone or plugin-wrapped (`mcp__(plugin_[^_]+_)?(cclsp|serena)__.*`), and `ToolSearch`
+**Hook type:** PostToolUse | **Matcher:** the built-in `LSP` tool and every cclsp or Serena tool, standalone or plugin-wrapped (`LSP|mcp__(plugin_[^_]+_)?(cclsp|serena)__.*`), and `ToolSearch`
 
 Tracks successful LSP calls in a per-project state file. Other hooks read this state to make gate decisions. A `ToolSearch` whose response holds LSP tool schemas sets `tools_loaded: true`, which lifts the Bash grep block.
 
@@ -447,7 +450,7 @@ The install script:
 - Copies 10 hooks + the shared `lib/` helpers to `~/.claude/hooks/`
 - Copies the LSP-first rule to `~/.claude/rules/`
 - **Merges** hook registrations into your existing `~/.claude/settings.json` (won't overwrite your other hooks)
-- Enables the built-in `typescript-lsp` plugin
+- Enables the official `typescript-lsp` plugin, which serves Claude Code's built-in `LSP` tool
 - Creates `~/.claude/state/` for tracking
 - Verifies everything at the end
 - Safe to re-run: entries are deduped by command path (a kit hook you moved to another matcher stays where you put it), so upgrading from any older version just adds what's missing without touching anything else
@@ -564,7 +567,7 @@ Add to `PostToolUse` array:
 
 ```json
 {
-  "matcher": "mcp__(plugin_[^_]+_)?(cclsp|serena)__.*",
+  "matcher": "LSP|mcp__(plugin_[^_]+_)?(cclsp|serena)__.*",
   "hooks": [{ "type": "command", "command": "node ~/.claude/hooks/lsp-usage-tracker.js" }]
 },
 {
@@ -645,7 +648,7 @@ No dependencies (Node 18+). Each test runs a hook as a child process with a thro
 
 ## 🐍 Optional: Python, Go, Rust Support
 
-The built-in plugin only covers TypeScript/JavaScript. For other languages, install `cclsp` — a standalone MCP server that connects Claude Code to any Language Server:
+The `typescript-lsp` plugin only covers TypeScript/JavaScript. For other languages, enable the matching official plugin (`pyright-lsp`, `gopls-lsp`, `rust-analyzer-lsp`, `jdtls-lsp`, ...) and install its language server: the kit detects any `*-lsp` plugin. Or install `cclsp`, a standalone MCP server that connects Claude Code to any Language Server:
 
 ```bash
 npm install -g cclsp
@@ -704,7 +707,7 @@ The hooks work identically — they detect code symbols by naming convention, no
 ## ❓ FAQ
 
 **Q: Does this work with Python/Go/Rust?**
-Out of the box — TypeScript/JavaScript only (built-in plugin). For other languages, install `cclsp` + the language server (see section above). The hooks themselves are language-agnostic.
+Out of the box — TypeScript/JavaScript (`typescript-lsp`). For other languages, enable the official `*-lsp` plugin for it, or install `cclsp` + the language server (see section above). The hooks themselves are language-agnostic.
 
 **Q: What if LSP gives wrong results?**
 The hooks don't eliminate Grep. Since v2.4 a Grep for a code symbol runs with a one-time hint; only a shell `grep` for a symbol is blocked, and only until the session's first LSP call. If LSP returns empty, Claude greps as before.

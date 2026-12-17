@@ -8,7 +8,9 @@
  * to the correct provider-specific tool names.
  *
  * Supports:
- *   - cclsp         (standalone MCP server, or via typescript-lsp plugin)
+ *   - built-in      (Claude Code's own `LSP` tool, fed by the official *-lsp
+ *                    plugins: typescript-lsp, pyright-lsp, gopls-lsp, ...)
+ *   - cclsp         (standalone MCP server)
  *   - Serena        (https://github.com/oraios/serena — MIT, high-level
  *                    symbol tools, multi-language)
  *   - generic       (fallback — shows neutral hints)
@@ -40,6 +42,25 @@ const HOME = os.homedir();
 // We handle both by matching the server-name token anywhere after an `mcp__`
 // prefix, rather than requiring a fixed prefix string.
 const PROVIDERS = {
+  // Claude Code's own `LSP` tool: one tool, the operation is an argument, and every operation
+  // needs a file and a 1-based position (workspaceSymbol takes a query too). No MCP prefix.
+  builtin: {
+    label:        'built-in LSP',
+    prefix:       '',
+    toolName:     'LSP',
+    tools: {
+      definition:       'goToDefinition',
+      references:       'findReferences',
+      symbol_search:    'workspaceSymbol',
+      implementation:   'goToImplementation',
+      hover:            'hover',
+      diagnostics:      null,
+      incoming_calls:   'incomingCalls',
+      outgoing_calls:   'outgoingCalls',
+      overview:         'documentSymbol',
+    },
+    warmup: { tool: 'documentSymbol', note: "lists the file's symbols and starts its language server" },
+  },
   cclsp: {
     label:        'cclsp',
     // Preferred prefix for generating NEW suggestions (standalone form).
@@ -117,9 +138,30 @@ function collectMcpServerNames() {
   return names;
 }
 
-function hasBundledTypescriptLspPlugin() {
+// The official *-lsp plugins (typescript-lsp, pyright-lsp, gopls-lsp, ...) declare lspServers,
+// which Claude Code serves through its built-in LSP tool. They do not bundle cclsp.
+function hasLspPlugin() {
   const settings = readJsonSilent(path.join(HOME, '.claude', 'settings.json'));
-  return Boolean(settings?.enabledPlugins?.['typescript-lsp@claude-plugins-official']);
+  const plugins = settings?.enabledPlugins;
+  if (!plugins || typeof plugins !== 'object') return false;
+  return Object.keys(plugins).some(id => plugins[id] === true && /^[\w.-]+-lsp@/.test(id));
+}
+
+function callName(prov, tool) {
+  return prov.toolName || `${prov.prefix}${tool}`;
+}
+
+// The built-in tool needs a position even for a symbol search; line 1, character 1 of any
+// project file is enough for workspaceSymbol.
+function renderSymbolCall(prov, tool, symbol) {
+  if (!prov.toolName) return `${prov.prefix}${tool}("${symbol}")`;
+  const search = `${prov.toolName}(operation: "workspaceSymbol", query: "${symbol}", filePath: "<any project file>", line: 1, character: 1)`;
+  return tool === 'workspaceSymbol' ? search : `${search}, then ${tool} at the hit`;
+}
+
+function renderFileCall(prov, tool, file) {
+  if (!prov.toolName) return `${prov.prefix}${tool}("${file}")`;
+  return `${prov.toolName}(operation: "${tool}", filePath: "${file}", line: 1, character: 1)`;
 }
 
 // ── Public API ─────────────────────────────────────────────────────────────
@@ -132,10 +174,9 @@ function detectProviders() {
   const active = new Set();
   const mcpNames = collectMcpServerNames();
 
-  // cclsp: standalone MCP server OR bundled via typescript-lsp plugin
-  if (mcpNames.has('cclsp') || hasBundledTypescriptLspPlugin()) {
-    active.add('cclsp');
-  }
+  if (hasLspPlugin()) active.add('builtin');
+
+  if (mcpNames.has('cclsp')) active.add('cclsp');
 
   // Serena: standalone MCP server registered under the conventional key
   if (mcpNames.has('serena')) {
@@ -159,8 +200,8 @@ function buildSuggestion(symbol, intent, indent = '  ') {
 
   if (providers.length === 0) {
     return (
-      `${indent}(no LSP MCP server detected — install cclsp or Serena)\n` +
-      `${indent}Generic: your LSP MCP's find_definition / find_references / find_workspace_symbols`
+      `${indent}(no LSP provider detected — enable an official *-lsp plugin, or install cclsp or Serena)\n` +
+      `${indent}Generic: your LSP tool's definition / references / workspace symbol search`
     );
   }
 
@@ -170,7 +211,7 @@ function buildSuggestion(symbol, intent, indent = '  ') {
     if (!prov) continue;
     const toolName = prov.tools[intent] || prov.tools.symbol_search;
     if (!toolName) continue;
-    lines.push(`${indent}${prov.prefix}${toolName}("${symbol}")  (${prov.label})`);
+    lines.push(`${indent}${renderSymbolCall(prov, toolName, symbol)}  (${prov.label})`);
   }
   return lines.join('\n');
 }
@@ -184,8 +225,9 @@ function buildWarmupInstructions(indent = '  ') {
 
   if (providers.length === 0) {
     return [
-      `${indent}No LSP MCP server detected.`,
+      `${indent}No LSP provider detected.`,
       `${indent}Install one of:`,
+      `${indent}  • an official *-lsp plugin (typescript-lsp, pyright-lsp, ...) for the built-in LSP tool`,
       `${indent}  • cclsp — https://github.com/ktnyt/cclsp (TypeScript/JavaScript)`,
       `${indent}  • Serena — https://github.com/oraios/serena (multi-language)`,
       `${indent}Then call any LSP symbol tool to warm up and unlock Read gates.`,
@@ -196,7 +238,7 @@ function buildWarmupInstructions(indent = '  ') {
   for (const key of providers) {
     const prov = PROVIDERS[key];
     if (!prov?.warmup) continue;
-    lines.push(`${indent}${prov.prefix}${prov.warmup.tool}(<any project file>)`);
+    lines.push(`${indent}${renderFileCall(prov, prov.warmup.tool, '<any project file>')}`);
     lines.push(`${indent}  → ${prov.warmup.note}`);
   }
   const preload = buildPreloadLine(indent);
@@ -221,7 +263,7 @@ function buildPreloadLine(indent = '  ') {
     if (!prov) continue;
     for (const intent of order) {
       const tool = prov.tools[intent];
-      const full = tool ? `${prov.prefix}${tool}` : '';
+      const full = tool ? callName(prov, tool) : '';
       if (full && !names.includes(full)) names.push(full);
     }
   }
@@ -252,7 +294,7 @@ function buildFileWarmupCall(filePath, indent = '  ') {
   for (const key of providers) {
     const prov = PROVIDERS[key];
     if (!prov?.warmup) continue;
-    lines.push(`${indent}${prov.prefix}${prov.warmup.tool}("${safeFile}")  (${prov.label})`);
+    lines.push(`${indent}${renderFileCall(prov, prov.warmup.tool, safeFile)}  (${prov.label})`);
   }
   return lines.join('\n');
 }
@@ -263,10 +305,12 @@ function buildFileWarmupCall(filePath, indent = '  ') {
  * standalone and plugin-wrapped forms.
  */
 function getTrackerToolNameRegex() {
-  const tokens = Object.values(PROVIDERS).map(p => p.matchToken);
-  // `mcp__<token>__*` or `mcp__plugin_<plugin>_<token>__*`. The installers write this exact string
-  // as the tracker's PostToolUse matcher (tests/review.test.js R2-4 pins the two together).
-  return `mcp__(plugin_[^_]+_)?(${tokens.join('|')})__.*`;
+  const tokens = Object.values(PROVIDERS).map(p => p.matchToken).filter(Boolean);
+  const builtins = Object.values(PROVIDERS).map(p => p.toolName).filter(Boolean);
+  // The built-in tool by its exact name, then `mcp__<token>__*` or `mcp__plugin_<plugin>_<token>__*`.
+  // The installers write this exact string as the tracker's PostToolUse matcher
+  // (tests/review.test.js R2-4 pins the two together).
+  return `${builtins.join('|')}|mcp__(plugin_[^_]+_)?(${tokens.join('|')})__.*`;
 }
 
 // Pre-compile plugin-wrapped regexes once at module load (perf: avoid
@@ -274,6 +318,7 @@ function getTrackerToolNameRegex() {
 const PLUGIN_WRAPPED_RE = new Map();
 for (const key of Object.keys(PROVIDERS)) {
   const token = PROVIDERS[key].matchToken;
+  if (!token) continue;
   PLUGIN_WRAPPED_RE.set(token, new RegExp(`^mcp__plugin_[^_]+_${token}__`));
 }
 
@@ -287,9 +332,11 @@ for (const key of Object.keys(PROVIDERS)) {
  */
 function isLspProviderTool(toolName) {
   if (!toolName || typeof toolName !== 'string') return false;
+  if (Object.values(PROVIDERS).some(p => p.toolName === toolName)) return true;
   if (!toolName.startsWith('mcp__')) return false;
   for (const key of Object.keys(PROVIDERS)) {
     const token = PROVIDERS[key].matchToken;
+    if (!token) continue;
     // Standalone form: mcp__<token>__
     if (toolName.startsWith(`mcp__${token}__`)) return true;
     // Plugin-wrapped form: mcp__plugin_<plugin>_<token>__  (cached regex)
@@ -323,9 +370,9 @@ function buildStructuredSuggestions(symbol, intent) {
     out.push({
       provider:    key,
       label:       prov.label,
-      tool:        `${prov.prefix}${toolName}`,
-      args:        { query: String(symbol) },
-      displayTool: `${prov.prefix}${toolName}("${safeSym}")`,
+      tool:        callName(prov, toolName),
+      args:        prov.toolName ? { operation: 'workspaceSymbol', query: String(symbol) } : { query: String(symbol) },
+      displayTool: renderSymbolCall(prov, toolName, safeSym),
     });
   }
   return out;

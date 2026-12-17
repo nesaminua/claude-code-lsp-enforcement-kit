@@ -4,6 +4,18 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 
 ## [Unreleased]
 
+## [2.5.0] — 2026-12-17
+
+### Added
+- **Claude Code's built-in `LSP` tool** as a provider. Any enabled official `*-lsp` plugin (`typescript-lsp`, `pyright-lsp`, `gopls-lsp`, ...) turns it on. Hints name `LSP(operation: "workspaceSymbol", query: ...)` and `documentSymbol` on the file being read, the preload is `ToolSearch("select:LSP")`, and a successful `LSP` call or a ToolSearch that loaded it unlocks the gates like a cclsp call.
+- **`lsp-session-reset.js`** returns the ToolSearch preload line as SessionStart `additionalContext` on every start but `resume`, so deferred LSP tools get loaded before the first search.
+
+### Fixed
+- The `typescript-lsp` plugin was taken for cclsp, so a machine with only that plugin got hints naming `mcp__cclsp__*` tools that did not exist. The plugin serves the built-in tool; cclsp is detected only as an MCP server.
+
+### Changed
+- Tracker matcher is now `LSP|mcp__(plugin_[^_]+_)?(cclsp|serena)__.*`. Both installers widen the v2.4 and pre-v2.4 matchers in place.
+
 ## [2.4.0] — 2026-12-16
 
 Months of daily use showed the hard blocks cost more than they saved: a blocked call burns a whole turn at full context, about 10x the Read it protected. v2.4 keeps one block on the grep path (and the delegation block for forced explorers and worktree agents) and makes everything else a one-time hint or a refuse-once.

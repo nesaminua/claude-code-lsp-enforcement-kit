@@ -1,16 +1,16 @@
 # LSP-First Navigation (CRITICAL)
 
-When cclsp MCP connected, ALL agents MUST use LSP over Grep for semantic navigation.
+When an LSP provider is connected (the built-in `LSP` tool, cclsp or Serena), ALL agents MUST use LSP over Grep for semantic navigation.
 
-| Task | LSP Tool |
-|------|----------|
-| Definition | `find_definition` |
-| References | `find_references` |
-| Symbol search | `find_workspace_symbols` |
-| Implementations | `find_implementation` |
-| Call hierarchy | `get_incoming_calls` / `get_outgoing_calls` |
-| Type info | `get_hover` |
-| Diagnostics | `get_diagnostics` |
+| Task | built-in `LSP` operation | cclsp tool |
+|------|----------|----------|
+| Definition | `goToDefinition` | `find_definition` |
+| References | `findReferences` | `find_references` |
+| Symbol search | `workspaceSymbol` | `find_workspace_symbols` |
+| Implementations | `goToImplementation` | `find_implementation` |
+| Call hierarchy | `incomingCalls` / `outgoingCalls` | `get_incoming_calls` / `get_outgoing_calls` |
+| Type info | `hover` | `get_hover` |
+| File outline / diagnostics | `documentSymbol` | `get_diagnostics` |
 
 Grep/Glob = fallback ONLY when LSP returns empty or searching non-symbol text.
 

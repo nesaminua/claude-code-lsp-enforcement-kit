@@ -56,8 +56,11 @@ const preToolUse = [
 
 // Every LSP provider, standalone or plugin-wrapped: the string getTrackerToolNameRegex() returns.
 const TRACKER = 'node ~/.claude/hooks/lsp-usage-tracker.js';
-const LSP_TOOLS = 'mcp__(plugin_[^_]+_)?(cclsp|serena)__.*';
-const OLD_LSP_TOOLS = 'mcp__cclsp__find_definition|mcp__cclsp__find_references|mcp__cclsp__find_workspace_symbols|mcp__cclsp__find_implementation|mcp__cclsp__get_hover|mcp__cclsp__get_diagnostics|mcp__cclsp__get_incoming_calls|mcp__cclsp__get_outgoing_calls';
+const LSP_TOOLS = 'LSP|mcp__(plugin_[^_]+_)?(cclsp|serena)__.*';
+const OLD_LSP_TOOLS = [
+  'mcp__cclsp__find_definition|mcp__cclsp__find_references|mcp__cclsp__find_workspace_symbols|mcp__cclsp__find_implementation|mcp__cclsp__get_hover|mcp__cclsp__get_diagnostics|mcp__cclsp__get_incoming_calls|mcp__cclsp__get_outgoing_calls',
+  'mcp__(plugin_[^_]+_)?(cclsp|serena)__.*',
+];
 
 const postToolUse = [
   { matcher: LSP_TOOLS, hooks: [{ type: 'command', command: TRACKER }] },
@@ -74,9 +77,10 @@ if (!settings.hooks.PreToolUse) settings.hooks.PreToolUse = [];
 if (!settings.hooks.PostToolUse) settings.hooks.PostToolUse = [];
 if (!settings.hooks.SessionStart) settings.hooks.SessionStart = [];
 
-// Before v2.4 the tracker matched standalone cclsp only: widen that entry in place.
+// Older trackers matched standalone cclsp only (before v2.4), or MCP tools only (v2.4, no
+// built-in LSP tool): widen that entry in place.
 for (const entry of settings.hooks.PostToolUse) {
-  if (entry && entry.matcher === OLD_LSP_TOOLS && (entry.hooks || []).some(h => h && h.command === TRACKER)) {
+  if (entry && OLD_LSP_TOOLS.includes(entry.matcher) &&(entry.hooks || []).some(h => h && h.command === TRACKER)) {
     entry.matcher = LSP_TOOLS;
   }
 }
