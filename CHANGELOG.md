@@ -4,6 +4,13 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 
 ## [Unreleased]
 
+## [2.6.2] — 2026-12-17
+
+### Fixed
+- **Grep hints that could not run.** For cclsp and Serena the hint offered a references call with only the name, e.g. `find_references("getUserById")`, and both tools need the file too. A grep finds definitions and uses alike, so each provider now gets two calls with its real parameter names: `find` the symbol by name or substring, then `uses` with the file, name or position from that result. The symbol's casing no longer picks one call. Dotted names are searched by their last segment, file names such as `utils.ts` get no symbol search. Structured output gains `step` and `fromFind`, `intent` is `find_and_references`.
+
+Thanks to @KoscheiiB (#12).
+
 ## [2.6.1] — 2026-12-17
 
 ### Changed
@@ -158,7 +165,8 @@ Initial release.
 - `rules/lsp-first.md` — CLAUDE.md rule for LSP-first navigation.
 - `install.sh` — idempotent installer with `settings.json` merge.
 
-[Unreleased]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.1...HEAD
+[Unreleased]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.2...HEAD
+[2.6.2]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.1...v2.6.2
 [2.6.1]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.5.0...v2.6.0
 [2.2.0]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.1.0...v2.2.0
