@@ -17,14 +17,21 @@ function sandbox() {
   const project = path.join(root, 'project');
   for (const dir of [home, tmp, path.join(project, 'src')]) fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { cclsp: {} } }));
-  return { root, home, tmp, project };
+  // Stand-ins for the language servers the official *-lsp plugins start: a plugin counts only when its
+  // server is on PATH. A test removes one to see the plugin not count.
+  const bin = path.join(root, 'bin');
+  fs.mkdirSync(bin);
+  for (const name of ['typescript-language-server', 'pyright-langserver', 'gopls', 'rust-analyzer']) {
+    fs.writeFileSync(path.join(bin, name), '#!/bin/sh\n', { mode: 0o755 });
+  }
+  return { root, home, tmp, project, bin };
 }
 
 function run(box, hook, input, extraEnv = {}, spawnCwd = box.project) {
   const res = spawnSync('node', [path.join(HOOKS, hook)], {
     input: JSON.stringify({ session_id: 'test-session', cwd: box.project, ...input }),
     cwd: spawnCwd,
-    env: { ...process.env, HOME: box.home, USERPROFILE: box.home, TMPDIR: box.tmp, TEMP: box.tmp, TMP: box.tmp, CLAUDE_PROJECT_DIR: box.project, LSP_KIT_MANAGED_DIR: path.join(box.root, 'managed'), ...extraEnv },
+    env: { ...process.env, HOME: box.home, USERPROFILE: box.home, TMPDIR: box.tmp, TEMP: box.tmp, TMP: box.tmp, CLAUDE_PROJECT_DIR: box.project, LSP_KIT_MANAGED_DIR: path.join(box.root, 'managed'), PATH: `${box.bin}${path.delimiter}${process.env.PATH}`, ...extraEnv },
     encoding: 'utf8',
     timeout: 10000,
   });

@@ -125,7 +125,7 @@ process.stdin.on('end', () => {
       // warmup (cclsp #43) and is not navigation, so a session that primed and
       // then read three files is at nav_count 0 and cannot tell why (2026-09-10).
       `Nav calls so far: ${navCount}${navCount === 0 && flag.warmup_done
-        ? ' — your first cclsp call was the WARMUP (get_diagnostics primes the TS server) and does not count'
+        ? ' — your first LSP call was the WARMUP and does not count'
         : ''}. Only .ts/.tsx/.py/... Reads are counted; .md/.sql/.json never are.\n` +
       `After 2 nav calls, all Reads are unlimited (surgical mode).`
     );
