@@ -4,6 +4,8 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 
 ## [Unreleased]
 
+## [2.6.0] — 2026-12-17
+
 ### Added
 - **Plugin install:** `.claude-plugin/` and `hooks/hooks.json`, so the kit installs with `/plugin install`. A test checks that hooks.json registers the same hooks as install.sh.
 
@@ -14,6 +16,8 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 ### Fixed
 - **`lsp-pre-delegation.js`** named fixed cclsp calls with the built-in LSP tool, and refused worktree agents on machines with no LSP at all. It now names the active provider's calls and stays silent without one.
 - Read hints no longer name cclsp tools.
+
+Thanks to @mygrexit (#14).
 
 ## [2.5.0] — 2026-12-17
 
@@ -143,7 +147,8 @@ Initial release.
 - `rules/lsp-first.md` — CLAUDE.md rule for LSP-first navigation.
 - `install.sh` — idempotent installer with `settings.json` merge.
 
-[Unreleased]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.5.0...v2.6.0
 [2.2.0]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/releases/tag/v2.0.0
