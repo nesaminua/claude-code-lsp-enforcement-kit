@@ -283,7 +283,7 @@ The guard parses the glob pattern, extracts alphabetic tokens, and nudges once p
 
 Same detection logic, but for `Bash(grep "UserService" src/)`, `Bash(rg handleSubmit)`, etc. This is the one hook that still blocks: a code-symbol grep over code paths is refused **until the session's first successful LSP call, or a ToolSearch that loaded the LSP tools**. The block names the exact LSP call and, for deferred tools, the ToolSearch preload. After that the grep runs with a hint once per session. Subagents, machines with no detected LSP provider, and a session that was already refused twice get only the hint.
 
-Allows silently: `git grep` (history search), non-code paths, non-code file type filters, patterns without code symbols.
+Allows silently: `git grep` (history search), greps that only list files, count or test for a match (`-l`, `-L`, `-c`, `-q`, `rg --files`, `ag -g`, `ack -f`; every grep in the command must be one), non-code paths, non-code file type filters, patterns without code symbols.
 
 ### 4. `lsp-first-read-guard.js` — Progressive Read Gate
 

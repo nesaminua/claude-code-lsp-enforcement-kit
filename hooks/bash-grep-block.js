@@ -6,11 +6,12 @@
 // session (no successful LSP call, no ToolSearch that loaded the LSP tools): the fix is one call.
 // Once LSP is ready it WARNS once per session: 244 blocks in 5 days of telemetry, each
 // block + retry cost more than the grep it prevented. At most 2 refusals per session.
-// Allows silently: git grep, non-code paths, non-code file types.
+// Allows silently: git grep, listing greps (-l, -c, -q, rg --files), non-code paths, non-code file types.
 
 const fs = require('fs');
 const { buildPreloadLine, buildStructuredBlockResponse, detectProviders } = require('./lib/detect-lsp-provider');
 const { buildGrepSuggestion, grepSteps } = require('./lib/grep-suggestion');
+const { allListing } = require('./lib/listing-grep');
 const { warnOnce, sessionScope, bump } = require('./lib/warn-once');
 const { lspReady } = require('./lib/lsp-flag');
 
@@ -42,6 +43,7 @@ process.stdin.on('end', () => {
   // Case-insensitive to catch `GREP`, `RG` variants
   if (!/\b(grep|rg|ag|ack)\b/i.test(cmd)) process.exit(0);
   if (/\bgit\s+grep\b/i.test(cmd)) process.exit(0);
+  if (allListing(cmd)) process.exit(0);
   if (/(?:^|[\/\\])(?:supabase[\/\\]migrations|\.task|\.claude|node_modules|knowledge-vault)(?:[\/\\]|$)/i.test(cmd)) process.exit(0);
   if (/--include=?\S*\.(sql|md|json|yaml|yml|txt|env|sh|css|scss|log)\b/i.test(cmd)) process.exit(0);
 
