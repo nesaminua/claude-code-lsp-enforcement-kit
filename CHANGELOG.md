@@ -4,6 +4,13 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 
 ## [Unreleased]
 
+## [2.6.3] — 2026-12-17
+
+### Fixed
+- **Listing greps are no longer blocked.** `grep -l`, `-L`, `-c`, `-q` and their long forms, `rg -l/-c/-q/--files`, `ag -l/-L/-c/-g` and `ack -l/-L/-c/-f/-g` print file names, counts or nothing, so no LSP call replaces them. A command passes only when every grep in it lists; a content grep anywhere in it, or a grep the hook cannot place, keeps the old check. `rg -L` is `--follow` and still counts as a content grep.
+
+Thanks to @KoscheiiB, the flag tables come from #11.
+
 ## [2.6.2] — 2026-12-17
 
 ### Fixed
@@ -165,7 +172,8 @@ Initial release.
 - `rules/lsp-first.md` — CLAUDE.md rule for LSP-first navigation.
 - `install.sh` — idempotent installer with `settings.json` merge.
 
-[Unreleased]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.2...HEAD
+[Unreleased]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.3...HEAD
+[2.6.3]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.2...v2.6.3
 [2.6.2]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.1...v2.6.2
 [2.6.1]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.5.0...v2.6.0
