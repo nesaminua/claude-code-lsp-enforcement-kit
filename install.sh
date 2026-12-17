@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-CLAUDE_DIR="$HOME/.claude"
+CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 HOOKS_DIR="$CLAUDE_DIR/hooks"
 RULES_DIR="$CLAUDE_DIR/rules"
 STATE_DIR="$CLAUDE_DIR/state"
@@ -22,7 +22,7 @@ cp "$SCRIPT_DIR/rules/lsp-first.md" "$RULES_DIR/"
 echo "[2/4] Copied 10 hooks + lib + 1 rule"
 
 # 3. Merge into settings.json (node for safe JSON manipulation)
-SETTINGS="$SETTINGS" node -e "
+SETTINGS="$SETTINGS" CUSTOM_HOOKS_DIR="${CLAUDE_CONFIG_DIR:+$HOOKS_DIR}" node -e "
 const fs = require('fs');
 const path = process.env.SETTINGS;
 
@@ -42,20 +42,24 @@ if (original.trim()) {
 if (!settings.enabledPlugins) settings.enabledPlugins = {};
 settings.enabledPlugins['typescript-lsp@claude-plugins-official'] = true;
 
-// Hook entries to add
+// Hook entries to add. With CLAUDE_CONFIG_DIR the hooks live there, so the command names that
+// path; without it the command stays the one earlier installs wrote, so a re-install adds no twin.
+const cmd = (file) => process.env.CUSTOM_HOOKS_DIR
+  ? 'node ' + JSON.stringify(process.env.CUSTOM_HOOKS_DIR + '/' + file)
+  : 'node ~/.claude/hooks/' + file;
 const preToolUse = [
-  { matcher: 'Grep', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/lsp-first-guard.js' }] },
-  { matcher: 'Glob', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/lsp-first-glob-guard.js' }] },
-  { matcher: 'Bash', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/bash-grep-block.js' }] },
-  { matcher: 'Read', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/lsp-first-read-guard.js' }] },
-  { matcher: 'Agent', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/lsp-pre-delegation.js' }] },
-  { matcher: 'Read', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/big-read-guard.js' }] },
-  { matcher: 'Read', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/reread-guard.js' }] },
-  { matcher: 'Bash', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/bash-big-read-guard.js' }] },
+  { matcher: 'Grep', hooks: [{ type: 'command', command: cmd('lsp-first-guard.js') }] },
+  { matcher: 'Glob', hooks: [{ type: 'command', command: cmd('lsp-first-glob-guard.js') }] },
+  { matcher: 'Bash', hooks: [{ type: 'command', command: cmd('bash-grep-block.js') }] },
+  { matcher: 'Read', hooks: [{ type: 'command', command: cmd('lsp-first-read-guard.js') }] },
+  { matcher: 'Agent', hooks: [{ type: 'command', command: cmd('lsp-pre-delegation.js') }] },
+  { matcher: 'Read', hooks: [{ type: 'command', command: cmd('big-read-guard.js') }] },
+  { matcher: 'Read', hooks: [{ type: 'command', command: cmd('reread-guard.js') }] },
+  { matcher: 'Bash', hooks: [{ type: 'command', command: cmd('bash-big-read-guard.js') }] },
 ];
 
 // Every LSP provider, standalone or plugin-wrapped: the string getTrackerToolNameRegex() returns.
-const TRACKER = 'node ~/.claude/hooks/lsp-usage-tracker.js';
+const TRACKER = cmd('lsp-usage-tracker.js');
 const LSP_TOOLS = 'LSP|mcp__(plugin_[^_]+_)?(cclsp|serena)__.*';
 const OLD_LSP_TOOLS = [
   'mcp__cclsp__find_definition|mcp__cclsp__find_references|mcp__cclsp__find_workspace_symbols|mcp__cclsp__find_implementation|mcp__cclsp__get_hover|mcp__cclsp__get_diagnostics|mcp__cclsp__get_incoming_calls|mcp__cclsp__get_outgoing_calls',
@@ -65,11 +69,11 @@ const OLD_LSP_TOOLS = [
 const postToolUse = [
   { matcher: LSP_TOOLS, hooks: [{ type: 'command', command: TRACKER }] },
   { matcher: 'ToolSearch', hooks: [{ type: 'command', command: TRACKER }] },
-  { matcher: 'Read', hooks: [{ type: 'command', command: 'node ~/.claude/hooks/reread-guard.js' }] },
+  { matcher: 'Read', hooks: [{ type: 'command', command: cmd('reread-guard.js') }] },
 ];
 
 const sessionStart = [
-  { hooks: [{ type: 'command', command: 'node ~/.claude/hooks/lsp-session-reset.js' }] },
+  { hooks: [{ type: 'command', command: cmd('lsp-session-reset.js') }] },
 ];
 
 if (!settings.hooks) settings.hooks = {};

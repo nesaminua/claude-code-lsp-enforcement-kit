@@ -28,6 +28,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { claudeDir, claudeJson } = require('./claude-dir');
 
 const HOME = os.homedir();
 
@@ -118,9 +119,9 @@ function readJsonSilent(filePath) {
 function collectMcpServerNames() {
   const names = new Set();
   const candidates = [
-    path.join(HOME, '.claude.json'),           // primary Claude Code MCP config
-    path.join(HOME, '.claude', 'settings.json'),
-    path.join(HOME, '.claude', 'mcp.json'),
+    claudeJson(),                              // primary Claude Code MCP config
+    path.join(claudeDir(), 'settings.json'),
+    path.join(claudeDir(), 'mcp.json'),
     path.join(HOME, '.mcp.json'),              // project-level (cwd fallback)
     path.join(process.cwd(), '.mcp.json'),
   ];
@@ -177,7 +178,7 @@ function onPath(command) {
 function hasLspPlugin() {
   const project = String(process.env.CLAUDE_PROJECT_DIR || process.cwd());
   const layers = [
-    path.join(HOME, '.claude', 'settings.json'),
+    path.join(claudeDir(), 'settings.json'),
     path.join(project, '.claude', 'settings.json'),
     path.join(project, '.claude', 'settings.local.json'),
     path.join(MANAGED_DIR, 'managed-settings.json'),

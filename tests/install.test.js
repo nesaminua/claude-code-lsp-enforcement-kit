@@ -12,7 +12,7 @@ const BACKUP = 'settings.json.lsp-kit-bak-';
 
 function install(box) {
   const r = spawnSync('bash', [path.join(ROOT, 'install.sh')], {
-    env: { ...process.env, HOME: box.home }, encoding: 'utf8',
+    env: { ...process.env, HOME: box.home, CLAUDE_CONFIG_DIR: '' }, encoding: 'utf8',
   });
   assert.equal(r.status, 0, r.stderr);
   return { out: r.stdout, settings: JSON.parse(fs.readFileSync(path.join(box.home, '.claude', 'settings.json'), 'utf8')) };
@@ -118,4 +118,29 @@ test('upgrade from a v2.3 install adds the ToolSearch tracker entry', {
   const { settings } = install(box);
   assert.equal(count(settings.hooks.PostToolUse, 'ToolSearch', 'lsp-usage-tracker.js'), 1);
   assert.equal(settings.hooks.PostToolUse.filter((e) => e.hooks.some((h) => h.command.endsWith('lsp-usage-tracker.js'))).length, 2);
+});
+
+// #8: with CLAUDE_CONFIG_DIR the CLI reads settings, plugins and .claude.json from there,
+// so the installer puts the hooks there and the commands name that path.
+test('#8: CLAUDE_CONFIG_DIR gets the hooks, the settings and commands that point at it', () => {
+  const box = sandbox();
+  const config = path.join(box.root, 'my config');
+  const r = spawnSync('bash', [path.join(ROOT, 'install.sh')], {
+    env: { ...process.env, HOME: box.home, CLAUDE_CONFIG_DIR: config }, encoding: 'utf8',
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(path.join(config, 'hooks', 'lib', 'claude-dir.js')));
+  assert.equal(fs.existsSync(path.join(box.home, '.claude', 'settings.json')), false);
+  const settings = JSON.parse(fs.readFileSync(path.join(config, 'settings.json'), 'utf8'));
+  const commands = settings.hooks.PreToolUse.flatMap((e) => e.hooks.map((h) => h.command));
+  assert.ok(commands.includes(`node ${JSON.stringify(path.join(config, 'hooks', 'bash-grep-block.js'))}`));
+  assert.ok(commands.every((c) => !c.includes('~/.claude')));
+  const run = spawnSync('sh', ['-c', commands[0]], { input: '{}', encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+});
+
+test('#8: without CLAUDE_CONFIG_DIR the commands stay ~/.claude/hooks, so re-installs add no twin', () => {
+  const { settings } = install(sandbox());
+  const commands = settings.hooks.PreToolUse.flatMap((e) => e.hooks.map((h) => h.command));
+  assert.ok(commands.includes('node ~/.claude/hooks/bash-grep-block.js'));
 });

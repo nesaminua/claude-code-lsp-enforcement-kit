@@ -483,6 +483,8 @@ cd claude-code-lsp-enforcement-kit
 pwsh ./install.ps1
 ```
 
+If you set `CLAUDE_CONFIG_DIR`, both installers put the hooks and settings there instead of `~/.claude`, and the hooks read `.claude.json` and keep their state there too.
+
 Needs PowerShell 7+ (`pwsh`). Windows PowerShell 5.1 (`powershell.exe`) is refused: it cannot parse settings.json into a table and older versions of this script overwrote the file there.
 
 Output:

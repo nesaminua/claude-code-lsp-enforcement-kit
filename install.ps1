@@ -3,8 +3,8 @@
     LSP Enforcement Kit installer for Windows (PowerShell).
 
 .DESCRIPTION
-    Installs 10 hooks + shared lib to $env:USERPROFILE\.claude\hooks,
-    merges hook registrations into $env:USERPROFILE\.claude\settings.json
+    Installs 10 hooks + shared lib to $env:USERPROFILE\.claude\hooks ($env:CLAUDE_CONFIG_DIR\hooks when set),
+    merges hook registrations into settings.json in the same directory
     (without overwriting existing entries — idempotent), enables the
     typescript-lsp plugin, and creates the state directory.
 
@@ -26,7 +26,7 @@ param()
 $ErrorActionPreference = 'Stop'
 
 $ScriptDir  = Split-Path -Parent $MyInvocation.MyCommand.Definition
-$ClaudeDir  = Join-Path $env:USERPROFILE '.claude'
+$ClaudeDir  = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:USERPROFILE '.claude' }
 $HooksDir   = Join-Path $ClaudeDir 'hooks'
 $HooksLib   = Join-Path $HooksDir  'lib'
 $RulesDir   = Join-Path $ClaudeDir 'rules'
@@ -81,7 +81,15 @@ function Ensure-Key {
     if (-not $Table.ContainsKey($Key)) { $Table[$Key] = $Default }
 }
 
-$Tracker     = 'node ~/.claude/hooks/lsp-usage-tracker.js'
+# With CLAUDE_CONFIG_DIR the hooks live there, so the command names that path; without it the
+# command stays the one earlier installs wrote, so a re-install adds no twin.
+function Hook-Command {
+    param([string]$File)
+    if ($env:CLAUDE_CONFIG_DIR) { return 'node "' + (Join-Path $HooksDir $File) + '"' }
+    return 'node ~/.claude/hooks/' + $File
+}
+
+$Tracker     = Hook-Command 'lsp-usage-tracker.js'
 $LspTools    = 'LSP|mcp__(plugin_[^_]+_)?(cclsp|serena)__.*'
 $OldLspTools = @(
     'mcp__cclsp__find_definition|mcp__cclsp__find_references|mcp__cclsp__find_workspace_symbols|mcp__cclsp__find_implementation|mcp__cclsp__get_hover|mcp__cclsp__get_diagnostics|mcp__cclsp__get_incoming_calls|mcp__cclsp__get_outgoing_calls',
@@ -115,24 +123,24 @@ Ensure-Key -Table $settings.hooks -Key 'PostToolUse'  -Default @()
 Ensure-Key -Table $settings.hooks -Key 'SessionStart' -Default @()
 
 $preToolUse = @(
-    @{ matcher = 'Grep';  hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/lsp-first-guard.js' }) },
-    @{ matcher = 'Glob';  hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/lsp-first-glob-guard.js' }) },
-    @{ matcher = 'Bash';  hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/bash-grep-block.js' }) },
-    @{ matcher = 'Read';  hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/lsp-first-read-guard.js' }) },
-    @{ matcher = 'Agent'; hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/lsp-pre-delegation.js' }) },
-    @{ matcher = 'Read';  hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/big-read-guard.js' }) },
-    @{ matcher = 'Read';  hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/reread-guard.js' }) },
-    @{ matcher = 'Bash';  hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/bash-big-read-guard.js' }) }
+    @{ matcher = 'Grep';  hooks = @(@{ type = 'command'; command = (Hook-Command 'lsp-first-guard.js') }) },
+    @{ matcher = 'Glob';  hooks = @(@{ type = 'command'; command = (Hook-Command 'lsp-first-glob-guard.js') }) },
+    @{ matcher = 'Bash';  hooks = @(@{ type = 'command'; command = (Hook-Command 'bash-grep-block.js') }) },
+    @{ matcher = 'Read';  hooks = @(@{ type = 'command'; command = (Hook-Command 'lsp-first-read-guard.js') }) },
+    @{ matcher = 'Agent'; hooks = @(@{ type = 'command'; command = (Hook-Command 'lsp-pre-delegation.js') }) },
+    @{ matcher = 'Read';  hooks = @(@{ type = 'command'; command = (Hook-Command 'big-read-guard.js') }) },
+    @{ matcher = 'Read';  hooks = @(@{ type = 'command'; command = (Hook-Command 'reread-guard.js') }) },
+    @{ matcher = 'Bash';  hooks = @(@{ type = 'command'; command = (Hook-Command 'bash-big-read-guard.js') }) }
 )
 
 $postToolUse = @(
     @{ matcher = $LspTools;    hooks = @(@{ type = 'command'; command = $Tracker }) },
     @{ matcher = 'ToolSearch'; hooks = @(@{ type = 'command'; command = $Tracker }) },
-    @{ matcher = 'Read';       hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/reread-guard.js' }) }
+    @{ matcher = 'Read';       hooks = @(@{ type = 'command'; command = (Hook-Command 'reread-guard.js') }) }
 )
 
 $sessionStart = @(
-    @{ hooks = @(@{ type = 'command'; command = 'node ~/.claude/hooks/lsp-session-reset.js' }) }
+    @{ hooks = @(@{ type = 'command'; command = (Hook-Command 'lsp-session-reset.js') }) }
 )
 
 # SessionStart matchers filter on the session source (startup, resume, clear, compact, fork),
