@@ -4,6 +4,11 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 
 ## [Unreleased]
 
+## [2.6.4] — 2026-12-17
+
+### Fixed
+- **`CLAUDE_CONFIG_DIR` is honored** (#8). `install.sh` and `install.ps1` install the hooks, rule and settings into it, and the hook commands name that path. The hooks read `.claude.json` and `settings.json` from it and keep their state there, so a moved config is no longer taken for "no LSP". Without the variable nothing changes, and the commands stay `~/.claude/hooks/...`, so a re-install adds no duplicates.
+
 ## [2.6.3] — 2026-12-17
 
 ### Fixed
@@ -172,7 +177,8 @@ Initial release.
 - `rules/lsp-first.md` — CLAUDE.md rule for LSP-first navigation.
 - `install.sh` — idempotent installer with `settings.json` merge.
 
-[Unreleased]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.3...HEAD
+[Unreleased]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.4...HEAD
+[2.6.4]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.3...v2.6.4
 [2.6.3]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.2...v2.6.3
 [2.6.2]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.1...v2.6.2
 [2.6.1]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.0...v2.6.1
