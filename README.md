@@ -65,7 +65,7 @@ v1-v2.3 blocked hard. After months of daily use the blocks turned out to cost mo
 | `cat` / `head -500` / `sed -n 1,$p` of a file over 300 lines | — | refused once; ranges (`sed -n 10,80p`, `head -40`) and pipes always pass |
 | Agent spawned without `## LSP CONTEXT` (non-forced) | `decision: "warn"`, silently dropped by Claude Code | delivered as `additionalContext` |
 
-The grep block stayed because its fix costs exactly one call. It never applies where that call is impossible: subagents (no ToolSearch), and machines with no LSP provider detected. It refuses at most twice per session, so an LSP server that keeps erroring costs two turns, not one per grep.
+The grep block stayed because its fix costs exactly one call. It never applies where that call is impossible: subagents (no ToolSearch), and projects where no LSP provider is detected. It refuses at most twice per session, so an LSP server that keeps erroring costs two turns, not one per grep.
 
 **Deferred MCP tools.** When Claude Code defers MCP tools (tool search), `mcp__cclsp__*` is listed but not callable until ToolSearch loads its schema. A hint that names an uncallable tool is ignored and the model quietly greps. The Grep, Glob and Bash hints, the Gate 1 warmup nudge and the grep block now carry the one-line preload, for example `ToolSearch("select:mcp__cclsp__find_workspace_symbols,mcp__cclsp__find_references,...")`.
 
@@ -164,7 +164,9 @@ v2.1 introduces **provider-aware block messages**. The kit detects which LSP MCP
 - [**cclsp**](https://github.com/ktnyt/cclsp) — standalone MCP server. Suggestions use `mcp__cclsp__find_definition`, `find_references`, `find_workspace_symbols`, etc. Its last commit was in February 2026, so the built-in tool is the default now.
 - [**Serena**](https://github.com/oraios/serena) — high-level symbol MCP server (MIT, by Oraios AI). Multi-language support (Python, Go, Rust, Java, TypeScript, Vue, and more via its bundled `solidlsp` wrapper). Suggestions use `mcp__serena__find_symbol`, `find_referencing_symbols`, `get_symbols_overview`.
 - **Both installed** — suggestions show entries for both providers.
-- **Neither installed** — generic fallback with install hints for both.
+- **None detected** — the LSP hooks stay silent: no refusal, no install hints.
+
+Only plugins from the official `claude-plugins-official` marketplace count; `*-lsp` plugins from other marketplaces are ignored.
 
 Detection reads Claude Code config (`~/.claude.json`, settings files, managed settings) and matches known server names. Where no provider is found, the LSP hooks say nothing. The shared helper is in `hooks/lib/detect-lsp-provider.js` — adding a new provider means adding one entry to its `PROVIDERS` registry, with no changes to the individual hooks.
 
