@@ -56,7 +56,9 @@ const preToolUse = [
 
 // Every LSP provider, standalone or plugin-wrapped: the string getTrackerToolNameRegex() returns.
 const TRACKER = 'node ~/.claude/hooks/lsp-usage-tracker.js';
-const LSP_TOOLS = 'mcp__(plugin_[^_]+_)?(cclsp|serena)__.*';
+const LSP_TOOLS = 'LSP|mcp__(plugin_[^_]+_)?(cclsp|serena)__.*';
+// v2.4 wrote the matcher without the built-in LSP tool.
+const V24_LSP_TOOLS = 'mcp__(plugin_[^_]+_)?(cclsp|serena)__.*';
 const OLD_LSP_TOOLS = 'mcp__cclsp__find_definition|mcp__cclsp__find_references|mcp__cclsp__find_workspace_symbols|mcp__cclsp__find_implementation|mcp__cclsp__get_hover|mcp__cclsp__get_diagnostics|mcp__cclsp__get_incoming_calls|mcp__cclsp__get_outgoing_calls';
 
 const postToolUse = [
@@ -74,9 +76,9 @@ if (!settings.hooks.PreToolUse) settings.hooks.PreToolUse = [];
 if (!settings.hooks.PostToolUse) settings.hooks.PostToolUse = [];
 if (!settings.hooks.SessionStart) settings.hooks.SessionStart = [];
 
-// Before v2.4 the tracker matched standalone cclsp only: widen that entry in place.
+// Before v2.4 the tracker matched standalone cclsp only, v2.4 missed the built-in LSP tool: widen in place.
 for (const entry of settings.hooks.PostToolUse) {
-  if (entry && entry.matcher === OLD_LSP_TOOLS && (entry.hooks || []).some(h => h && h.command === TRACKER)) {
+  if (entry && (entry.matcher === OLD_LSP_TOOLS || entry.matcher === V24_LSP_TOOLS) && (entry.hooks || []).some(h => h && h.command === TRACKER)) {
     entry.matcher = LSP_TOOLS;
   }
 }

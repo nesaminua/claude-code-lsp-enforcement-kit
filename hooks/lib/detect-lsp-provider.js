@@ -40,6 +40,24 @@ const HOME = os.homedir();
 // We handle both by matching the server-name token anywhere after an `mcp__`
 // prefix, rather than requiring a fixed prefix string.
 const PROVIDERS = {
+  // Claude Code's own LSP tool, which the official *-lsp plugins enable. One tool named
+  // `LSP`, every call `{ operation, filePath, line, character }` (+ `query` for workspaceSymbol).
+  builtin: {
+    label:        'Claude Code LSP',
+    builtin:      true,
+    tools: {
+      definition:       'goToDefinition',
+      references:       'findReferences',
+      symbol_search:    'workspaceSymbol',
+      implementation:   'goToImplementation',
+      hover:            'hover',
+      diagnostics:      null,
+      incoming_calls:   'incomingCalls',
+      outgoing_calls:   'outgoingCalls',
+      overview:         'documentSymbol',
+    },
+    warmup: { tool: 'documentSymbol', note: "lists the file's symbols and starts the language server" },
+  },
   cclsp: {
     label:        'cclsp',
     // Preferred prefix for generating NEW suggestions (standalone form).
@@ -117,9 +135,42 @@ function collectMcpServerNames() {
   return names;
 }
 
-function hasBundledTypescriptLspPlugin() {
-  const settings = readJsonSilent(path.join(HOME, '.claude', 'settings.json'));
-  return Boolean(settings?.enabledPlugins?.['typescript-lsp@claude-plugins-official']);
+// the official *-lsp plugins enable Claude Code's built-in LSP tool (not cclsp). Their switches are
+// merged like Claude Code merges settings: user, project, local, then managed (main file, then the drop-ins
+// in managed-settings.d in name order), a later layer winning per key.
+const MANAGED_DIR = process.env.LSP_KIT_MANAGED_DIR || '/etc/claude-code';
+const OFFICIAL_LSP_PLUGIN = /-lsp@claude-plugins-official$/;
+
+// the project files (top level) that show a language server of an official plugin has work there;
+// a plugin not listed counts nowhere (the image has only these three servers)
+const LSP_PROJECT_FILES = {
+  'typescript-lsp': ['tsconfig.json', 'jsconfig.json', 'package.json'],
+  'pyright-lsp': ['pyproject.toml', 'setup.py', 'setup.cfg', 'requirements.txt', 'Pipfile', 'pyrightconfig.json'],
+  'gopls-lsp': ['go.mod', 'go.work'],
+};
+
+function hasBuiltinLspPlugin() {
+  const project = String(process.env.CLAUDE_PROJECT_DIR || process.cwd());
+  const layers = [
+    path.join(HOME, '.claude', 'settings.json'),
+    path.join(project, '.claude', 'settings.json'),
+    path.join(project, '.claude', 'settings.local.json'),
+    path.join(MANAGED_DIR, 'managed-settings.json'),
+  ];
+  try {
+    const dropIns = path.join(MANAGED_DIR, 'managed-settings.d');
+    for (const name of fs.readdirSync(dropIns).filter((n) => n.endsWith('.json')).sort()) layers.push(path.join(dropIns, name));
+  } catch { /* no drop-ins */ }
+  const enabled = {};
+  for (const file of layers) Object.assign(enabled, readJsonSilent(file)?.enabledPlugins || {});
+  // A plugin counts only where its language server can answer: a project without one of its files (a docs or
+  // shell repo) would otherwise keep grep blocked, since an LSP call there fails and never warms up.
+  const has = (names) => names.some((n) => fs.existsSync(path.join(project, n)));
+  return Object.entries(enabled).some(([key, on]) => {
+    if (on !== true || !OFFICIAL_LSP_PLUGIN.test(key)) return false;
+    const markers = LSP_PROJECT_FILES[key.split('@')[0]];
+    return Boolean(markers) && has(markers);
+  });
 }
 
 // ── Public API ─────────────────────────────────────────────────────────────
@@ -132,8 +183,10 @@ function detectProviders() {
   const active = new Set();
   const mcpNames = collectMcpServerNames();
 
-  // cclsp: standalone MCP server OR bundled via typescript-lsp plugin
-  if (mcpNames.has('cclsp') || hasBundledTypescriptLspPlugin()) {
+  if (hasBuiltinLspPlugin()) active.add('builtin');
+
+  // cclsp: standalone MCP server (the typescript-lsp plugin is the built-in tool, not cclsp)
+  if (mcpNames.has('cclsp')) {
     active.add('cclsp');
   }
 
@@ -143,6 +196,15 @@ function detectProviders() {
   }
 
   return Array.from(active);
+}
+
+// how a suggestion reads for a provider. MCP providers: `<prefix><tool>("<arg>")`; the built-in
+// tool: one `LSP(...)` call, a symbol search by name (references and definitions need a position, which the
+// search returns) or a file call at its first line.
+function formatCall(prov, tool, { symbol, file } = {}) {
+  if (!prov.builtin) return `${prov.prefix}${tool}("${symbol !== undefined ? symbol : file}")`;
+  if (symbol !== undefined) return `LSP(operation: "workspaceSymbol", query: "${symbol}", filePath: "<any project file>", line: 1, character: 1)`;
+  return `LSP(operation: "${tool}", filePath: "${file}", line: 1, character: 1)`;
 }
 
 /**
@@ -159,8 +221,7 @@ function buildSuggestion(symbol, intent, indent = '  ') {
 
   if (providers.length === 0) {
     return (
-      `${indent}(no LSP MCP server detected — install cclsp or Serena)\n` +
-      `${indent}Generic: your LSP MCP's find_definition / find_references / find_workspace_symbols`
+      `${indent}(no LSP for this project: plain search is fine)`
     );
   }
 
@@ -170,7 +231,8 @@ function buildSuggestion(symbol, intent, indent = '  ') {
     if (!prov) continue;
     const toolName = prov.tools[intent] || prov.tools.symbol_search;
     if (!toolName) continue;
-    lines.push(`${indent}${prov.prefix}${toolName}("${symbol}")  (${prov.label})`);
+    const then = prov.builtin && intent !== 'symbol_search' ? `, then ${toolName} at the position it returns` : '';
+    lines.push(`${indent}${formatCall(prov, toolName, { symbol })}${then}  (${prov.label})`);
   }
   return lines.join('\n');
 }
@@ -184,11 +246,7 @@ function buildWarmupInstructions(indent = '  ') {
 
   if (providers.length === 0) {
     return [
-      `${indent}No LSP MCP server detected.`,
-      `${indent}Install one of:`,
-      `${indent}  • cclsp — https://github.com/ktnyt/cclsp (TypeScript/JavaScript)`,
-      `${indent}  • Serena — https://github.com/oraios/serena (multi-language)`,
-      `${indent}Then call any LSP symbol tool to warm up and unlock Read gates.`,
+      `${indent}No LSP for this project: nothing to warm up.`,
     ];
   }
 
@@ -196,7 +254,7 @@ function buildWarmupInstructions(indent = '  ') {
   for (const key of providers) {
     const prov = PROVIDERS[key];
     if (!prov?.warmup) continue;
-    lines.push(`${indent}${prov.prefix}${prov.warmup.tool}(<any project file>)`);
+    lines.push(`${indent}${formatCall(prov, prov.warmup.tool, { file: '<any project file>' })}`);
     lines.push(`${indent}  → ${prov.warmup.note}`);
   }
   const preload = buildPreloadLine(indent);
@@ -219,6 +277,7 @@ function buildPreloadLine(indent = '  ') {
   for (const key of detectProviders()) {
     const prov = PROVIDERS[key];
     if (!prov) continue;
+    if (prov.builtin) { if (!names.includes('LSP')) names.push('LSP'); continue; }
     for (const intent of order) {
       const tool = prov.tools[intent];
       const full = tool ? `${prov.prefix}${tool}` : '';
@@ -252,7 +311,7 @@ function buildFileWarmupCall(filePath, indent = '  ') {
   for (const key of providers) {
     const prov = PROVIDERS[key];
     if (!prov?.warmup) continue;
-    lines.push(`${indent}${prov.prefix}${prov.warmup.tool}("${safeFile}")  (${prov.label})`);
+    lines.push(`${indent}${formatCall(prov, prov.warmup.tool, { file: safeFile })}  (${prov.label})`);
   }
   return lines.join('\n');
 }
@@ -263,10 +322,10 @@ function buildFileWarmupCall(filePath, indent = '  ') {
  * standalone and plugin-wrapped forms.
  */
 function getTrackerToolNameRegex() {
-  const tokens = Object.values(PROVIDERS).map(p => p.matchToken);
+  const tokens = Object.values(PROVIDERS).filter(p => p.matchToken).map(p => p.matchToken);
   // `mcp__<token>__*` or `mcp__plugin_<plugin>_<token>__*`. The installers write this exact string
   // as the tracker's PostToolUse matcher (tests/review.test.js R2-4 pins the two together).
-  return `mcp__(plugin_[^_]+_)?(${tokens.join('|')})__.*`;
+  return `LSP|mcp__(plugin_[^_]+_)?(${tokens.join('|')})__.*`;
 }
 
 // Pre-compile plugin-wrapped regexes once at module load (perf: avoid
@@ -274,6 +333,7 @@ function getTrackerToolNameRegex() {
 const PLUGIN_WRAPPED_RE = new Map();
 for (const key of Object.keys(PROVIDERS)) {
   const token = PROVIDERS[key].matchToken;
+  if (!token) continue;
   PLUGIN_WRAPPED_RE.set(token, new RegExp(`^mcp__plugin_[^_]+_${token}__`));
 }
 
@@ -287,9 +347,11 @@ for (const key of Object.keys(PROVIDERS)) {
  */
 function isLspProviderTool(toolName) {
   if (!toolName || typeof toolName !== 'string') return false;
+  if (toolName === 'LSP') return true;
   if (!toolName.startsWith('mcp__')) return false;
   for (const key of Object.keys(PROVIDERS)) {
     const token = PROVIDERS[key].matchToken;
+    if (!token) continue;
     // Standalone form: mcp__<token>__
     if (toolName.startsWith(`mcp__${token}__`)) return true;
     // Plugin-wrapped form: mcp__plugin_<plugin>_<token>__  (cached regex)
@@ -323,9 +385,9 @@ function buildStructuredSuggestions(symbol, intent) {
     out.push({
       provider:    key,
       label:       prov.label,
-      tool:        `${prov.prefix}${toolName}`,
-      args:        { query: String(symbol) },
-      displayTool: `${prov.prefix}${toolName}("${safeSym}")`,
+      tool:        prov.builtin ? 'LSP' : `${prov.prefix}${toolName}`,
+      args:        prov.builtin ? { operation: 'workspaceSymbol', query: String(symbol) } : { query: String(symbol) },
+      displayTool: formatCall(prov, toolName, { symbol: safeSym }),
     });
   }
   return out;
@@ -379,4 +441,5 @@ module.exports = {
   isLspProviderTool,
   buildStructuredSuggestions,
   buildStructuredBlockResponse,
+  formatCall,
 };

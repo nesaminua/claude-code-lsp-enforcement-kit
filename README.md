@@ -84,6 +84,15 @@ bash install.sh
 
 Restart Claude Code. Done. The installer is idempotent — safe to re-run on upgrades.
 
+Or install it as a plugin (no changes to your `settings.json`):
+
+```
+/plugin marketplace add nesaminua/claude-code-lsp-enforcement-kit
+/plugin install lsp-enforcement-kit@lsp-enforcement-kit
+```
+
+Use one or the other, not both: each registers the same hooks.
+
 Verify:
 
 ```bash
@@ -157,6 +166,12 @@ v2.1 introduces **provider-aware block messages**. The kit detects which LSP MCP
 - **Neither installed** — generic fallback with install hints for both.
 
 Detection reads user-level Claude Code config (`~/.claude.json`, `~/.claude/settings.json`) and matches known server names. The shared helper is in `hooks/lib/detect-lsp-provider.js` — adding a new provider means adding one entry to its `PROVIDERS` registry, with no changes to the individual hooks.
+
+### Claude Code's built-in LSP tool
+
+You don't need an MCP server. With one of the official LSP plugins enabled (`typescript-lsp`, `pyright-lsp`, `gopls-lsp`), the hooks point Claude to the built-in `LSP` tool instead.
+
+They only do so in a project that plugin can serve: a `tsconfig.json`, `jsconfig.json` or `package.json` for TypeScript, a `pyproject.toml`, `setup.py`, `setup.cfg`, `requirements.txt`, `Pipfile` or `pyrightconfig.json` for Python, a `go.mod` or `go.work` for Go. Elsewhere, and on machines with no LSP at all, the LSP hooks stay silent.
 
 ## 🏗️ Architecture: 9 Hooks + 1 Tracker
 

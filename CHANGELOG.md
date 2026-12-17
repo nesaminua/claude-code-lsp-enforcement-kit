@@ -4,6 +4,14 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+- **Plugin install:** `.claude-plugin/` and `hooks/hooks.json`, so the kit installs with `/plugin install` as well as with the scripts.
+- **Built-in LSP provider:** Claude Code's own `LSP` tool, which the official `*-lsp` plugins enable. It counts only in a project whose language that plugin serves (by its project files). The tracker matcher now includes `LSP`, and the installers widen the v2.4 matcher on upgrade.
+
+### Changed
+- **No LSP, no hints:** where no LSP provider can serve the project, the grep, Glob, Read and pre-delegation hooks stay silent. Before, they suggested installing cclsp or Serena.
+- **Hint texts** no longer name cclsp tools when another provider is in use.
+
 ## [2.4.0] — 2026-12-16
 
 Months of daily use showed the hard blocks cost more than they saved: a blocked call burns a whole turn at full context, about 10x the Read it protected. v2.4 keeps one block on the grep path (and the delegation block for forced explorers and worktree agents) and makes everything else a one-time hint or a refuse-once.

@@ -82,7 +82,8 @@ function Ensure-Key {
 }
 
 $Tracker     = 'node ~/.claude/hooks/lsp-usage-tracker.js'
-$LspTools    = 'mcp__(plugin_[^_]+_)?(cclsp|serena)__.*'
+$LspTools    = 'LSP|mcp__(plugin_[^_]+_)?(cclsp|serena)__.*'
+$V24LspTools = 'mcp__(plugin_[^_]+_)?(cclsp|serena)__.*'
 $OldLspTools = 'mcp__cclsp__find_definition|mcp__cclsp__find_references|mcp__cclsp__find_workspace_symbols|mcp__cclsp__find_implementation|mcp__cclsp__get_hover|mcp__cclsp__get_diagnostics|mcp__cclsp__get_incoming_calls|mcp__cclsp__get_outgoing_calls'
 
 # Dedupe by command: a kit hook the user moved to another matcher is not added again.
@@ -144,7 +145,7 @@ foreach ($entry in $settings.hooks.SessionStart) {
 
 # Before v2.4 the tracker matched standalone cclsp only: widen that entry in place.
 foreach ($entry in $settings.hooks.PostToolUse) {
-    if ($entry -and $entry.matcher -ceq $OldLspTools -and ($entry.hooks | Where-Object { $_.command -ceq $Tracker })) {
+    if ($entry -and ($entry.matcher -ceq $OldLspTools -or $entry.matcher -ceq $V24LspTools) -and ($entry.hooks | Where-Object { $_.command -ceq $Tracker })) {
         $entry.matcher = $LspTools
     }
 }

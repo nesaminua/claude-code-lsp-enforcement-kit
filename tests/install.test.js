@@ -119,3 +119,17 @@ test('upgrade from a v2.3 install adds the ToolSearch tracker entry', {
   assert.equal(count(settings.hooks.PostToolUse, 'ToolSearch', 'lsp-usage-tracker.js'), 1);
   assert.equal(settings.hooks.PostToolUse.filter((e) => e.hooks.some((h) => h.command.endsWith('lsp-usage-tracker.js'))).length, 2);
 });
+
+test('upgrade from a v2.4 install widens the tracker matcher to the built-in LSP tool', () => {
+  const box = sandbox();
+  const v24 = 'mcp__(plugin_[^_]+_)?(cclsp|serena)__.*';
+  fs.mkdirSync(path.join(box.home, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(box.home, '.claude', 'settings.json'), JSON.stringify({ hooks: { PostToolUse: [
+    { matcher: v24, hooks: [{ type: 'command', command: 'node ~/.claude/hooks/lsp-usage-tracker.js' }] },
+  ] } }));
+  const { settings } = install(box);
+  const tracker = settings.hooks.PostToolUse.filter((e) => e.hooks.some((h) => h.command.endsWith('lsp-usage-tracker.js')));
+  assert.equal(tracker.length, 2);
+  assert.ok(tracker.some((e) => new RegExp(`^(?:${e.matcher})$`).test('LSP')));
+  assert.ok(!tracker.some((e) => e.matcher === v24));
+});

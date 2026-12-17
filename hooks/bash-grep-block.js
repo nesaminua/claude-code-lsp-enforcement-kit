@@ -118,6 +118,9 @@ process.stdin.on('end', () => {
   // targeting non-code files AND doesn't touch code paths.
   if (hasNonCodeTarget && !targetsCode) process.exit(0);
 
+  // no LSP provider here (no server for the project's language): an LSP hint is only noise
+  if (detectProviders().length === 0) process.exit(0);
+
   const suggestions = symbols.map(sym => {
     const intent = /^[A-Z]/.test(sym) ? 'symbol_search' : 'references';
     return `  ${sym}:\n${buildSuggestion(sym, intent, '    ')}`;

@@ -3,7 +3,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { buildWarmupInstructions, buildFileWarmupCall } = require('./lib/detect-lsp-provider');
+const { buildWarmupInstructions, buildFileWarmupCall, detectProviders } = require('./lib/detect-lsp-provider');
 const { warnOncePayload, sessionScope } = require('./lib/warn-once');
 const lspFlag = require('./lib/lsp-flag');
 const big = require('./lib/big-file');
@@ -68,6 +68,8 @@ process.stdin.on('end', () => {
   if (ALLOW_PATH_PATTERNS.test(filePath)) process.exit(0);
   if (ALLOW_TEST_PATTERNS.test(filePath)) process.exit(0);
   if (!CODE_EXTENSIONS.test(filePath)) process.exit(0);
+  // no LSP provider here (no server for the project's language): an LSP hint is only noise
+  if (detectProviders().length === 0) process.exit(0);
 
   const flag = lspFlag.readFlag(data);
 
@@ -83,7 +85,7 @@ process.stdin.on('end', () => {
       `Code Reads before an LSP warmup. This Read runs; before the next one call one of:\n` +
       `${warmupLines}\n` +
       concrete +
-      `\nAfter warmup: ${FREE_READS} free Reads, then a SEPARATE LSP nav call (find_references/find_definition/hover) before scanning more files.\n\n` +
+      `\nAfter warmup: ${FREE_READS} free Reads, then a SEPARATE LSP navigation call (references, definition or hover) before scanning more files.\n\n` +
       `File: ${filePath}\n`
     );
     process.exit(0);
@@ -117,13 +119,13 @@ process.stdin.on('end', () => {
   if (nextReadNum === WARN_AT && navCount === 0) {
     emitWarning(
       `⚠️ LSP-FIRST WARNING (Read ${nextReadNum}) — consider LSP navigation.\n` +
-      `Use find_workspace_symbols / find_references before more Reads.\n` +
+      `Use an LSP symbol search or references before more Reads.\n` +
       // Says which calls it saw, or the message reads as "the hook missed my
       // cclsp call": the FIRST cclsp call of a session is consumed as the
       // warmup (cclsp #43) and is not navigation, so a session that primed and
       // then read three files is at nav_count 0 and cannot tell why (2026-09-10).
       `Nav calls so far: ${navCount}${navCount === 0 && flag.warmup_done
-        ? ' — your first cclsp call was the WARMUP (get_diagnostics primes the TS server) and does not count'
+        ? ' — your first LSP call was the WARMUP and does not count'
         : ''}. Only .ts/.tsx/.py/... Reads are counted; .md/.sql/.json never are.\n` +
       `After 2 nav calls, all Reads are unlimited (surgical mode).`
     );
@@ -138,7 +140,7 @@ process.stdin.on('end', () => {
   if (nextReadNum < REQUIRE_NAV_2_AT && navCount < 1) {
     nudge('lsp-read-gate4',
       `LSP-FIRST (Gate 4 — navigate, don't scan)\n\n` +
-      `Read #${nextReadNum} without an LSP navigation call. This Read runs; call find_references/find_definition/hover before the next.\n` +
+      `Read #${nextReadNum} without an LSP navigation call. This Read runs; make an LSP navigation call (references, definition or hover) before the next.\n` +
       buildConcreteCall(filePath) +
       `\nFile: ${filePath}\n`
     );
@@ -147,7 +149,7 @@ process.stdin.on('end', () => {
   if (nextReadNum >= REQUIRE_NAV_2_AT && navCount < 2) {
     nudge('lsp-read-gate5',
       `LSP-FIRST (Gate 5 — surgical mode)\n\n` +
-      `Read #${nextReadNum} with ${navCount}/2 LSP navigation calls. This Read runs; navigate (find_references/find_definition/hover) instead of scanning more files.\n` +
+      `Read #${nextReadNum} with ${navCount}/2 LSP navigation calls. This Read runs; navigate with LSP (references, definition or hover) instead of scanning more files.\n` +
       buildConcreteCall(filePath) +
       `\nFile: ${filePath}\n`
     );

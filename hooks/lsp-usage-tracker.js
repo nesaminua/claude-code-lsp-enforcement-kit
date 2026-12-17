@@ -41,7 +41,10 @@ function isAnyError(resp) {
 // asks for; once it ran, LSP is reachable and the grep block turns into a one-time warning.
 // Only the response counts: a query naming a tool that does not exist loads nothing.
 function recordToolsLoaded(data) {
-  const names = JSON.stringify(data.tool_response || {}).match(/mcp__[\w-]+__[\w-]+/g) || [];
+  const text = JSON.stringify(data.tool_response || {});
+  const names = text.match(/mcp__[\w-]+__[\w-]+/g) || [];
+  // the built-in tool is named plain `LSP`
+  if (/(^|[^\w-])LSP([^\w-]|$)/.test(text)) names.push('LSP');
   if (!names.some(isLspProviderTool)) return;
   writeFlag(data, { ...(readFlag(data) || emptyFlag(data)), tools_loaded: true });
 }
