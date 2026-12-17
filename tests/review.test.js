@@ -10,6 +10,11 @@ const { spawnSync } = require('child_process');
 const { sandbox, run, denied, context, reason, lines, writeLspFlag } = require('./helpers');
 
 const ROOT = path.join(__dirname, '..');
+// The plugin's hooks.json: the same registrations as install.sh, with ${CLAUDE_PLUGIN_ROOT} paths.
+const hooksJson = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
+const trackerMatchers = () => hooksJson().hooks.PostToolUse
+  .filter((e) => e.hooks.some((h) => h.command.endsWith('lsp-usage-tracker.js"')))
+  .map((e) => new RegExp(`^(?:${e.matcher})$`));
 const bash = (command, extra = {}) => ({ tool_name: 'Bash', tool_input: { command }, ...extra });
 const read = (file_path, extra = {}) => ({ tool_name: 'Read', tool_input: { file_path, ...extra } });
 const symbolGrep = bash('grep -rn "handleSubmit" src/');
@@ -194,4 +199,27 @@ test('CR-14: a subagent gets its own refuse-once on a big Read', () => {
   assert.equal(denied(run(box, 'big-read-guard.js', read(file))), false);
   assert.equal(denied(run(box, 'big-read-guard.js', read(file, {}), {}, box.project)), false);
   assert.equal(denied(run(box, 'big-read-guard.js', { ...read(file), agent_id: 'agent-1' })), true);
+});
+
+// Plugin install: hooks/hooks.json must register what install.sh registers.
+test('CR-4: the tracker matcher in hooks.json covers the built-in LSP, Serena and plugin-wrapped cclsp', () => {
+  const matchers = trackerMatchers();
+  for (const tool of ['LSP', 'mcp__cclsp__find_references', 'mcp__plugin_typescript-lsp_cclsp__find_references', 'mcp__serena__find_symbol', 'ToolSearch']) {
+    assert.ok(matchers.some((m) => m.test(tool)), tool);
+  }
+  assert.ok(!matchers.some((m) => m.test('mcp__foo__LSP')));
+});
+
+test('R2-4: the hooks.json tracker matcher is the one detect-lsp-provider exports', () => {
+  const { getTrackerToolNameRegex } = require('../hooks/lib/detect-lsp-provider');
+  assert.ok(hooksJson().hooks.PostToolUse.some((e) => e.matcher === getTrackerToolNameRegex()));
+});
+
+test('PL-1: hooks.json registers every hook install.sh writes, on the same matcher', () => {
+  const box = sandbox();
+  spawnSync('bash', [path.join(ROOT, 'install.sh')], { env: { ...process.env, HOME: box.home } });
+  const settings = JSON.parse(fs.readFileSync(path.join(box.home, '.claude', 'settings.json'), 'utf8'));
+  const flat = (hooks) => Object.entries(hooks).flatMap(([event, entries]) => entries.flatMap((e) =>
+    e.hooks.map((h) => `${event} ${e.matcher || ''} ${path.basename(h.command.replace(/"$/, ''))}`))).sort();
+  assert.deepEqual(flat(hooksJson().hooks), flat(settings.hooks));
 });

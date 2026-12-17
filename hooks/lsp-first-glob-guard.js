@@ -25,7 +25,7 @@
  *   by extension or concept, not for symbol-based search.
  */
 
-const { buildSuggestion, buildPreloadLine } = require('./lib/detect-lsp-provider');
+const { buildSuggestion, buildPreloadLine, detectProviders } = require('./lib/detect-lsp-provider');
 const { warnOnce, sessionScope } = require('./lib/warn-once');
 
 let raw = '';
@@ -36,6 +36,8 @@ process.stdin.on('end', () => {
   try { data = JSON.parse(raw) || {}; } catch { process.exit(0); }
 
   if (data.tool_name !== 'Glob') process.exit(0);
+  // no LSP provider here (no server for the project's language): an LSP hint is only noise
+  if (detectProviders().length === 0) process.exit(0);
 
   // String coercion: non-string input would throw on .trim() and fail-open.
   const pattern = String(data.tool_input?.pattern ?? '').trim();
@@ -70,7 +72,7 @@ process.stdin.on('end', () => {
     key: 'lsp-first-glob',
     message:
       `LSP-FIRST: Glob pattern "${pattern}" contains code symbol(s) [${symbolTokens.join(', ')}]. This Glob runs; ` +
-      `symbol lookups belong to LSP (find_workspace_symbols):\n${suggestions}` +
+      `symbol lookups belong to LSP:\n${suggestions}` +
       (preload ? `\nIf the LSP tools are deferred, load them with ONE call first:\n${preload}` : ''),
   });
 });

@@ -18,6 +18,8 @@ function builtinBox() {
   fs.mkdirSync(path.join(box.home, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(box.home, '.claude', 'settings.json'),
     JSON.stringify({ enabledPlugins: { 'pyright-lsp@claude-plugins-official': true } }));
+  // the plugin counts only in a project its language server can serve
+  fs.writeFileSync(path.join(box.project, 'pyproject.toml'), '');
   return box;
 }
 

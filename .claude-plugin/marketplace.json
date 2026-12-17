@@ -1,0 +1,14 @@
+{
+  "name": "lsp-enforcement-kit",
+  "owner": {
+    "name": "nesaminua"
+  },
+  "description": "LSP Enforcement Kit for Claude Code",
+  "plugins": [
+    {
+      "name": "lsp-enforcement-kit",
+      "source": "./",
+      "description": "Nudges Claude Code to navigate code with LSP instead of grep and whole-file reads"
+    }
+  ]
+}
