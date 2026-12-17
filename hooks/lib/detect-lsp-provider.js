@@ -20,7 +20,7 @@
  * suggestions like "use mcp__cclsp__find_workspace_symbols" even though
  * their LSP tools were actually `mcp__serena__find_symbol`.
  *
- * Detection reads user-level Claude Code config files only. No network,
+ * Detection reads Claude Code config files only (user, project and managed settings). No network,
  * no MCP runtime introspection, no dependency on either provider being
  * installed.
  */
@@ -140,11 +140,47 @@ function collectMcpServerNames() {
 
 // The official *-lsp plugins (typescript-lsp, pyright-lsp, gopls-lsp, ...) declare lspServers,
 // which Claude Code serves through its built-in LSP tool. They do not bundle cclsp.
+// Their switches are merged the way Claude Code merges settings: user, project, local, then managed
+// (main file, then the drop-ins in managed-settings.d in name order), a later layer winning per key.
+// Teams often enable them only in managed settings.
+const MANAGED_DIR = process.env.LSP_KIT_MANAGED_DIR
+  || (process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode'
+    : process.platform === 'win32' ? 'C:\\Program Files\\ClaudeCode' : '/etc/claude-code');
+const OFFICIAL_LSP_PLUGIN = /-lsp@claude-plugins-official$/;
+
+// The top-level project files that show a plugin's language server has work there. A plugin not
+// listed counts nowhere: in a project without such a file (docs, shell, another language) an LSP
+// call finds nothing, so blocking grep there would only cost turns.
+const LSP_PROJECT_FILES = {
+  'typescript-lsp': ['tsconfig.json', 'jsconfig.json', 'package.json'],
+  'pyright-lsp': ['pyproject.toml', 'setup.py', 'setup.cfg', 'requirements.txt', 'Pipfile', 'pyrightconfig.json'],
+  'gopls-lsp': ['go.mod', 'go.work'],
+  'rust-analyzer-lsp': ['Cargo.toml'],
+};
+
 function hasLspPlugin() {
-  const settings = readJsonSilent(path.join(HOME, '.claude', 'settings.json'));
-  const plugins = settings?.enabledPlugins;
-  if (!plugins || typeof plugins !== 'object') return false;
-  return Object.keys(plugins).some(id => plugins[id] === true && /^[\w.-]+-lsp@/.test(id));
+  const project = String(process.env.CLAUDE_PROJECT_DIR || process.cwd());
+  const layers = [
+    path.join(HOME, '.claude', 'settings.json'),
+    path.join(project, '.claude', 'settings.json'),
+    path.join(project, '.claude', 'settings.local.json'),
+    path.join(MANAGED_DIR, 'managed-settings.json'),
+  ];
+  try {
+    const dropIns = path.join(MANAGED_DIR, 'managed-settings.d');
+    for (const name of fs.readdirSync(dropIns).filter((n) => n.endsWith('.json')).sort()) layers.push(path.join(dropIns, name));
+  } catch { /* no drop-ins */ }
+  const enabled = {};
+  for (const file of layers) {
+    const plugins = readJsonSilent(file)?.enabledPlugins;
+    if (plugins && typeof plugins === 'object') Object.assign(enabled, plugins);
+  }
+  const has = (names) => names.some((n) => fs.existsSync(path.join(project, n)));
+  return Object.entries(enabled).some(([key, on]) => {
+    if (on !== true || !OFFICIAL_LSP_PLUGIN.test(key)) return false;
+    const markers = LSP_PROJECT_FILES[key.split('@')[0]];
+    return Boolean(markers) && has(markers);
+  });
 }
 
 function callName(prov, tool) {
@@ -200,8 +236,7 @@ function buildSuggestion(symbol, intent, indent = '  ') {
 
   if (providers.length === 0) {
     return (
-      `${indent}(no LSP provider detected — enable an official *-lsp plugin, or install cclsp or Serena)\n` +
-      `${indent}Generic: your LSP tool's definition / references / workspace symbol search`
+      `${indent}(no LSP for this project: plain search is fine)`
     );
   }
 
@@ -225,12 +260,7 @@ function buildWarmupInstructions(indent = '  ') {
 
   if (providers.length === 0) {
     return [
-      `${indent}No LSP provider detected.`,
-      `${indent}Install one of:`,
-      `${indent}  • an official *-lsp plugin (typescript-lsp, pyright-lsp, ...) for the built-in LSP tool`,
-      `${indent}  • cclsp — https://github.com/ktnyt/cclsp (TypeScript/JavaScript)`,
-      `${indent}  • Serena — https://github.com/oraios/serena (multi-language)`,
-      `${indent}Then call any LSP symbol tool to warm up and unlock Read gates.`,
+      `${indent}No LSP for this project: nothing to warm up.`,
     ];
   }
 

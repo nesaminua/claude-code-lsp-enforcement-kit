@@ -84,6 +84,15 @@ bash install.sh
 
 Restart Claude Code. Done. The installer is idempotent — safe to re-run on upgrades.
 
+Or install it as a plugin (no changes to your `settings.json`):
+
+```
+/plugin marketplace add nesaminua/claude-code-lsp-enforcement-kit
+/plugin install lsp-enforcement-kit@lsp-enforcement-kit
+```
+
+Use one or the other, not both: each registers the same hooks.
+
 Verify:
 
 ```bash
@@ -151,13 +160,13 @@ Aggregate from a week of development across 2 TypeScript projects (April 2026, v
 
 v2.1 introduces **provider-aware block messages**. The kit detects which LSP MCP server(s) you have installed and tailors its suggestions accordingly:
 
-- **Claude Code's built-in `LSP` tool** (since v2.5) — fed by the official `*-lsp` plugins (`typescript-lsp`, `pyright-lsp`, `gopls-lsp`, `rust-analyzer-lsp`, ...). Detected from `enabledPlugins`. Suggestions use `LSP(operation: "workspaceSymbol", query: ...)`, `findReferences`, `documentSymbol`, and the preload is `ToolSearch("select:LSP")`.
+- **Claude Code's built-in `LSP` tool** (since v2.5) — fed by the official `*-lsp` plugins (`typescript-lsp`, `pyright-lsp`, `gopls-lsp`, `rust-analyzer-lsp`, ...). Detected from `enabledPlugins` in user, project and managed settings, and only in a project the plugin can serve (`tsconfig.json` or `package.json`, `pyproject.toml` and the like, `go.mod`, `Cargo.toml`). In a docs repo the hooks stay out of the way. Suggestions use `LSP(operation: "workspaceSymbol", query: ...)`, `findReferences`, `documentSymbol`, and the preload is `ToolSearch("select:LSP")`.
 - [**cclsp**](https://github.com/ktnyt/cclsp) — standalone MCP server. Suggestions use `mcp__cclsp__find_definition`, `find_references`, `find_workspace_symbols`, etc. Its last commit was in February 2026, so the built-in tool is the default now.
 - [**Serena**](https://github.com/oraios/serena) — high-level symbol MCP server (MIT, by Oraios AI). Multi-language support (Python, Go, Rust, Java, TypeScript, Vue, and more via its bundled `solidlsp` wrapper). Suggestions use `mcp__serena__find_symbol`, `find_referencing_symbols`, `get_symbols_overview`.
 - **Both installed** — suggestions show entries for both providers.
 - **Neither installed** — generic fallback with install hints for both.
 
-Detection reads user-level Claude Code config (`~/.claude.json`, `~/.claude/settings.json`) and matches known server names. The shared helper is in `hooks/lib/detect-lsp-provider.js` — adding a new provider means adding one entry to its `PROVIDERS` registry, with no changes to the individual hooks.
+Detection reads Claude Code config (`~/.claude.json`, settings files, managed settings) and matches known server names. Where no provider is found, the LSP hooks say nothing. The shared helper is in `hooks/lib/detect-lsp-provider.js` — adding a new provider means adding one entry to its `PROVIDERS` registry, with no changes to the individual hooks.
 
 ## 🏗️ Architecture: 9 Hooks + 1 Tracker
 

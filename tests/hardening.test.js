@@ -72,12 +72,13 @@ test('DS-6: a state file left world-readable by an older version is made private
   assert.equal(fs.statSync(flag).mode & 0o077, 0);
 });
 
-test('DS-4: with no LSP provider installed the shell grep only warns', () => {
+// Was "only warns": without a provider an LSP hint is only noise, so the grep runs without one.
+test('DS-4: with no LSP provider installed the shell grep runs without a refusal or hint', () => {
   const box = sandbox();
   fs.writeFileSync(path.join(box.home, '.claude.json'), JSON.stringify({ mcpServers: {} }));
   const r = run(box, 'bash-grep-block.js', bash('grep -rn "handleSubmit" src/'));
   assert.equal(denied(r), false);
-  assert.match(context(r), /handleSubmit/);
+  assert.equal(context(r), '');
 });
 
 test('DS-5: a ToolSearch that loaded nothing does not lift the grep block', () => {

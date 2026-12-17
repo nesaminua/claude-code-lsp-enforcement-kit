@@ -46,7 +46,7 @@ const shellQuote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
 
 function howToFind(file) {
   if (/\.mdx?$/i.test(file)) return `Find the heading first: grep -n '^#' ${shellQuote(file)}\n`;
-  return `Find the part first: grep -n '<symbol or text>' ${shellQuote(file)}, or LSP find_workspace_symbols / find_definition for a symbol.\n`;
+  return `Find the part first: grep -n '<symbol or text>' ${shellQuote(file)}, or, for a code symbol, an LSP symbol search.\n`;
 }
 
 const describe = ({ lines, partial }) =>

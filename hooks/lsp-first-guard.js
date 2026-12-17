@@ -4,7 +4,7 @@
 // lsp-first-guard.js — PreToolUse hook (matcher: Grep)
 // Grep on code symbols runs; one nudge per session points at the LSP equivalent for the active provider.
 
-const { buildSuggestion, buildPreloadLine } = require('./lib/detect-lsp-provider');
+const { buildSuggestion, buildPreloadLine, detectProviders } = require('./lib/detect-lsp-provider');
 const { warnOnce, sessionScope } = require('./lib/warn-once');
 
 let raw = '';
@@ -15,6 +15,8 @@ process.stdin.on('end', () => {
   try { data = JSON.parse(raw) || {}; } catch (e) { process.exit(0); }
 
   if (data.tool_name !== 'Grep') process.exit(0);
+  // no LSP provider here (no server for the project's language): an LSP hint is only noise
+  if (detectProviders().length === 0) process.exit(0);
 
   const params  = data.tool_input || {};
   // String coercion: non-string pattern (number, array, etc.) would throw on .trim()
@@ -59,7 +61,7 @@ process.stdin.on('end', () => {
     key: 'lsp-first-grep',
     message:
       `LSP-FIRST: Grep pattern contains code symbol(s) [${symbolParts.join(', ')}]. This Grep runs; ` +
-      `for symbols LSP is exact and cheaper (find_references / find_definition / find_workspace_symbols):\n${suggestions}` +
+      `for symbols LSP is exact and cheaper:\n${suggestions}` +
       (preload ? `\nIf the LSP tools are deferred, load them with ONE call first:\n${preload}` : ''),
   });
 });

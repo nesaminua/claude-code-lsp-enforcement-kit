@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { warnOnce, sessionScope } = require('./lib/warn-once');
+const { buildWarmupInstructions, buildSuggestion, detectProviders } = require('./lib/detect-lsp-provider');
 
 const FORCE_LSP_CONTEXT_AGENTS = [
   'backend-explorer', 'frontend-explorer', 'db-explorer',
@@ -95,13 +96,18 @@ process.stdin.on('end', () => {
 
   const agentLabel = isForcedExplorer ? `explorer "${subagentType}"` : 'implement agent';
 
+  // nothing where no LSP provider can answer (bash-grep-block's rule): neither a refusal nor a hint
+  if (detectProviders().length === 0) process.exit(0);
   const blocking = isForcedExplorer || isolation === 'worktree';
   const message = [
       `LSP PRE-DELEGATION: ${agentLabel} without "## LSP CONTEXT".`,
       '',
       'DO THIS NOW (3 steps, then retry the Agent call):',
-      '1. mcp__cclsp__get_diagnostics("<any .ts file>")  — primes LSP',
-      '2. mcp__cclsp__find_workspace_symbols("<keyword from task>")  — finds symbols',
+      // the calls of the detected provider instead of fixed cclsp names
+      '1. Prime LSP:',
+      ...buildWarmupInstructions('   '),
+      '2. Find the symbols:',
+      buildSuggestion('<keyword from task>', 'symbol_search', '   '),
       '3. Add to EVERY agent prompt:',
       '   ## LSP CONTEXT (pre-resolved — do NOT re-search)',
       '   - symbolName: defined at file.ts:42, called from a.ts:15',
