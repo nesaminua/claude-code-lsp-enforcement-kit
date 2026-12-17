@@ -8,12 +8,12 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 - **Plugin install:** `.claude-plugin/` and `hooks/hooks.json`, so the kit installs with `/plugin install`. A test checks that hooks.json registers the same hooks as install.sh.
 
 ### Changed
-- **Built-in LSP detection** merges `enabledPlugins` from user, project, local and managed settings (plus `managed-settings.d`), and counts a plugin only in a project it can serve, by its project files. Unknown `*-lsp` plugins count nowhere.
+- **Built-in LSP detection** merges `enabledPlugins` from user, project, local and managed settings (plus `managed-settings.d`), and counts a plugin only in a project it can serve, by its project files, and only with its language server on PATH. Unknown `*-lsp` plugins count nowhere.
 - **No LSP, no hints:** where no provider is found, the grep, Glob, Read and pre-delegation hooks stay silent instead of suggesting an install.
 
 ### Fixed
 - **`lsp-pre-delegation.js`** named fixed cclsp calls with the built-in LSP tool, and refused worktree agents on machines with no LSP at all. It now names the active provider's calls and stays silent without one.
-- Read hints no longer name cclsp tools.
+- Read hints no longer name cclsp tools, also the Read-3 warning.
 
 ## [2.5.0] — 2026-12-17
 

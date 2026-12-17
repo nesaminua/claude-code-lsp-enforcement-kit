@@ -158,6 +158,22 @@ const LSP_PROJECT_FILES = {
   'rust-analyzer-lsp': ['Cargo.toml'],
 };
 
+// The server each plugin starts (its lspServers command). Without it on PATH the plugin is enabled but
+// LSP cannot answer, so it must not count.
+const LSP_SERVER = {
+  'typescript-lsp': 'typescript-language-server',
+  'pyright-lsp': 'pyright-langserver',
+  'gopls-lsp': 'gopls',
+  'rust-analyzer-lsp': 'rust-analyzer',
+};
+
+function onPath(command) {
+  const exts = process.platform === 'win32' ? ['.cmd', '.exe', ''] : [''];
+  return String(process.env.PATH || '').split(path.delimiter).some((dir) => dir && exts.some((ext) => {
+    try { fs.accessSync(path.join(dir, command + ext), fs.constants.X_OK); return true; } catch { return false; }
+  }));
+}
+
 function hasLspPlugin() {
   const project = String(process.env.CLAUDE_PROJECT_DIR || process.cwd());
   const layers = [
@@ -178,8 +194,9 @@ function hasLspPlugin() {
   const has = (names) => names.some((n) => fs.existsSync(path.join(project, n)));
   return Object.entries(enabled).some(([key, on]) => {
     if (on !== true || !OFFICIAL_LSP_PLUGIN.test(key)) return false;
-    const markers = LSP_PROJECT_FILES[key.split('@')[0]];
-    return Boolean(markers) && has(markers);
+    const name = key.split('@')[0];
+    const markers = LSP_PROJECT_FILES[name];
+    return Boolean(markers) && has(markers) && onPath(LSP_SERVER[name]);
   });
 }
 

@@ -119,3 +119,21 @@ test('scope: with the built-in LSP the Grep hint names no cclsp tool', () => {
   assert.match(out, /LSP\(operation: "/);
   assert.doesNotMatch(out, /find_references|find_definition|find_workspace_symbols|cclsp|Serena/);
 });
+
+test('scope: a plugin whose language server is not installed counts nowhere', () => {
+  const box = builtinBox();
+  fs.unlinkSync(path.join(box.bin, 'typescript-language-server'));
+  fs.unlinkSync(path.join(box.bin, 'pyright-langserver'));
+  assert.equal(denied(run(box, 'bash-grep-block.js', symbolGrep)), false);
+});
+
+test('scope: the Read-3 warning names no cclsp call with the built-in LSP', () => {
+  const box = builtinBox();
+  writeLspFlag(box, { warmup_done: true, nav_count: 0,
+    read_files: [path.join(box.project, 'src', 'a.ts'), path.join(box.project, 'src', 'b.ts')] });
+  const file = path.join(box.project, 'src', 'c.ts');
+  fs.writeFileSync(file, 'export const c = 1;\n');
+  const r = run(box, 'lsp-first-read-guard.js', { tool_name: 'Read', tool_input: { file_path: file } });
+  assert.match(r.stdout, /WARNING \(Read 3\)/);
+  assert.doesNotMatch(r.stdout, /cclsp|get_diagnostics/);
+});
