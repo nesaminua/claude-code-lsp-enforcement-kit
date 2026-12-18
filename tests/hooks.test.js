@@ -180,3 +180,34 @@ test('pre-delegation warn branch uses additionalContext, not decision "warn"', (
   assert.notEqual(r.json?.decision, 'warn');
   assert.match(context(r), /LSP CONTEXT/);
 });
+
+test('shell grep over a doc file is judged on its own, not by a code file elsewhere in the command', () => {
+  const box = sandbox();
+  const r = run(box, 'bash-grep-block.js', bash('cat src/view.ts; grep -n "threads\\|Threads" docs/report.md'));
+  assert.equal(denied(r), false);
+});
+
+test('a symbol grep over code still blocks when chained after other commands', () => {
+  const box = sandbox();
+  const r = run(box, 'bash-grep-block.js', bash('cat docs/report.md && grep -rn "handleSubmit" src/'));
+  assert.equal(denied(r), true);
+});
+
+test('a pipeline stays one unit: grep on piped doc text passes, on piped code text blocks', () => {
+  const box = sandbox();
+  assert.equal(denied(run(box, 'bash-grep-block.js', bash('cat docs/report.md | grep "Threads"', { session_id: 'p1' }))), false);
+  assert.equal(denied(run(box, 'bash-grep-block.js', bash('cat src/view.ts | grep "handleSubmit"', { session_id: 'p2' }))), true);
+});
+
+test('a redirection with & keeps the pipeline whole', () => {
+  const box = sandbox();
+  assert.equal(denied(run(box, 'bash-grep-block.js', bash('cat src/a.ts 2>&1 | grep "UserService" > out.txt', { session_id: 'r1' }))), true);
+  assert.equal(denied(run(box, 'bash-grep-block.js', bash('cat src/a.ts |& grep "UserService" > out.txt', { session_id: 'r2' }))), true);
+  assert.equal(denied(run(box, 'bash-grep-block.js', bash('cat docs/a.md 2>&1 | grep "UserService"', { session_id: 'r3' }))), false);
+});
+
+test('a code location from an earlier command still counts', () => {
+  const box = sandbox();
+  assert.equal(denied(run(box, 'bash-grep-block.js', bash('cd src/ && grep -rn "UserService" . > results.txt', { session_id: 'c1' }))), true);
+  assert.equal(denied(run(box, 'bash-grep-block.js', bash('find src -name "*.ts" > files.txt; grep -n "UserService" $(cat files.txt)', { session_id: 'c2' }))), true);
+});
