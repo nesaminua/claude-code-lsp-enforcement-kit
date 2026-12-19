@@ -21,7 +21,7 @@ function sandbox() {
   // server is on PATH. A test removes one to see the plugin not count.
   const bin = path.join(root, 'bin');
   fs.mkdirSync(bin);
-  for (const name of ['typescript-language-server', 'pyright-langserver', 'gopls', 'rust-analyzer']) {
+  for (const name of ['typescript-language-server', 'pyright-langserver', 'gopls', 'rust-analyzer', 'csharp-ls']) {
     fs.writeFileSync(path.join(bin, name), '#!/bin/sh\n', { mode: 0o755 });
   }
   return { root, home, tmp, project, bin };

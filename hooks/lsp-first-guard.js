@@ -30,7 +30,7 @@ process.stdin.on('end', () => {
     process.exit(0);
   }
 
-  if (/\.(md|txt|log|json|jsonc|yaml|yml|env|csv|toml|xml|sql|sh|css|scss)/i.test(glob)) {
+  if (/\.(md|txt|log|json|jsonc|yaml|yml|env|csv|toml|xml|sql|sh|css|scss|csproj|slnx?|props|targets)/i.test(glob)) {
     process.exit(0);
   }
 

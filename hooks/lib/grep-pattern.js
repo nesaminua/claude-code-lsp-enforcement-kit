@@ -9,7 +9,7 @@ const VALUE_LONG = new Set([
   'include', 'exclude', 'exclude-dir', 'glob', 'iglob', 'type', 'type-not', 'max-count', 'max-depth',
   'context', 'after-context', 'before-context', 'ignore', 'ignore-dir', 'threads', 'sort',
 ]);
-const NON_CODE_FILE = /\.(sql|md|json|yaml|yml|txt|env|sh|css|scss|log|toml|xml)["']?$/i;
+const NON_CODE_FILE = /\.(sql|md|json|yaml|yml|txt|env|sh|css|scss|log|toml|xml|csproj|slnx?|props|targets)["']?$/i;
 
 // `-rne foo` → e takes the next word, `-A3` holds its own value, `-v` before any value letter inverts.
 function readCluster(spec, letters) {

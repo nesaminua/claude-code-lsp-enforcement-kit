@@ -160,7 +160,7 @@ Aggregate from a week of development across 2 TypeScript projects (April 2026, v
 
 v2.1 introduces **provider-aware block messages**. The kit detects which LSP MCP server(s) you have installed and tailors its suggestions accordingly:
 
-- **Claude Code's built-in `LSP` tool** (since v2.5) — fed by the official `*-lsp` plugins (`typescript-lsp`, `pyright-lsp`, `gopls-lsp`, `rust-analyzer-lsp`, ...). Detected from `enabledPlugins` in user, project and managed settings, and only in a project the plugin can serve (`tsconfig.json` or `package.json`, `pyproject.toml` and the like, `go.mod`, `Cargo.toml`) with its language server on PATH. In a docs repo the hooks stay out of the way. Suggestions use `LSP(operation: "workspaceSymbol", query: ...)`, `findReferences`, `documentSymbol`, and the preload is `ToolSearch("select:LSP")`.
+- **Claude Code's built-in `LSP` tool** (since v2.5) — fed by the official `*-lsp` plugins (`typescript-lsp`, `pyright-lsp`, `gopls-lsp`, `rust-analyzer-lsp`, `csharp-lsp`, ...). Detected from `enabledPlugins` in user, project and managed settings, and only in a project the plugin can serve (`tsconfig.json` or `package.json`, `pyproject.toml` and the like, `go.mod`, `Cargo.toml`, `*.sln` or `*.csproj`) with its language server on PATH. In a docs repo the hooks stay out of the way. Suggestions use `LSP(operation: "workspaceSymbol", query: ...)`, `findReferences`, `documentSymbol`, and the preload is `ToolSearch("select:LSP")`.
 - [**cclsp**](https://github.com/ktnyt/cclsp) — standalone MCP server. Suggestions use `mcp__cclsp__find_definition`, `find_references`, `find_workspace_symbols`, etc. Its last commit was in February 2026, so the built-in tool is the default now.
 - [**Serena**](https://github.com/oraios/serena) — high-level symbol MCP server (MIT, by Oraios AI). Multi-language support (Python, Go, Rust, Java, TypeScript, Vue, and more via its bundled `solidlsp` wrapper). Suggestions use `mcp__serena__find_symbol`, `find_referencing_symbols`, `get_symbols_overview`.
 - **Both installed** — suggestions show entries for both providers.
@@ -672,9 +672,9 @@ No dependencies (Node 18+). Each test runs a hook as a child process with a thro
 | `get_hover` | What type is X? | Type signature + docs |
 | `get_diagnostics` | Any errors in this file? | TypeScript errors/warnings |
 
-## 🐍 Optional: Python, Go, Rust Support
+## 🐍 Optional: Python, Go, Rust, C# Support
 
-The `typescript-lsp` plugin only covers TypeScript/JavaScript. For other languages, enable the matching official plugin (`pyright-lsp`, `gopls-lsp`, `rust-analyzer-lsp`) and install its language server. The kit knows these four plugins; others (`jdtls-lsp`, ...) work in Claude Code but the hooks stay silent for them until their project files and server are added to `hooks/lib/detect-lsp-provider.js`. Or install `cclsp`, a standalone MCP server that connects Claude Code to any Language Server:
+The `typescript-lsp` plugin only covers TypeScript/JavaScript. For other languages, enable the matching official plugin (`pyright-lsp`, `gopls-lsp`, `rust-analyzer-lsp`, `csharp-lsp`) and install its language server (for C#: `dotnet tool install --global csharp-ls`, .NET SDK needed). The kit knows these five plugins; others (`jdtls-lsp`, ...) work in Claude Code but the hooks stay silent for them until their project files and server are added to `hooks/lib/detect-lsp-provider.js`. Or install `cclsp`, a standalone MCP server that connects Claude Code to any Language Server:
 
 ```bash
 npm install -g cclsp
@@ -733,7 +733,7 @@ The hooks work identically — they detect code symbols by naming convention, no
 ## ❓ FAQ
 
 **Q: Does this work with Python/Go/Rust?**
-Out of the box — TypeScript/JavaScript (`typescript-lsp`). For Python, Go and Rust, enable the official plugin and install its server, or install `cclsp` + the language server (see section above). The hooks themselves are language-agnostic.
+Out of the box — TypeScript/JavaScript (`typescript-lsp`). For Python, Go, Rust and C#, enable the official plugin and install its server, or install `cclsp` + the language server (see section above). The hooks themselves are language-agnostic.
 
 **Q: What if LSP gives wrong results?**
 The hooks don't eliminate Grep. Since v2.4 a Grep for a code symbol runs with a one-time hint; only a shell `grep` for a symbol is blocked, and only until the session's first LSP call. If LSP returns empty, Claude greps as before.

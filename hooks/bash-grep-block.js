@@ -46,7 +46,7 @@ process.stdin.on('end', () => {
   if (allListing(cmd)) process.exit(0);
   if (/(?:^|[\/\\])(?:supabase[\/\\]migrations|\.task|\.claude|node_modules|knowledge-vault)(?:[\/\\]|$)/i.test(cmd)) process.exit(0);
   if (/[\s"'](?:supabase[\/\\]migrations|\.task|\.claude|node_modules|knowledge-vault)[\/\\]/i.test(cmd)) process.exit(0);
-  if (/--include=?\S*\.(sql|md|json|yaml|yml|txt|env|sh|css|scss|log)\b/i.test(cmd)) process.exit(0);
+  if (/--include=?\S*\.(sql|md|json|yaml|yml|txt|env|sh|css|scss|log|csproj|slnx?|props|targets)\b/i.test(cmd)) process.exit(0);
   // A doc grep chained after a command that names a code file (`cat a.ts; grep -n "Foo" notes.md`)
   // is no code search. When every grep of a command list, judged alone, searches non-code files or
   // no symbol, the command runs; everything else keeps the whole-command check below.
@@ -60,8 +60,8 @@ process.stdin.on('end', () => {
   if (symbols.length === 0) {
     const targetsCodeEarly =
       /\bsrc[\\/]|\bapp[\\/]|components[\\/]|lib[\\/]|hooks[\\/]|utils[\\/]|services[\\/]|actions[\\/]/i.test(cmd) ||
-      /\.tsx?\b|\.jsx?\b/i.test(cmd);
-    const hasNonCodeTargetEarly = /\.(sql|md|json|yaml|yml|txt|env|sh|css|scss|log|toml|xml)\b/i.test(cmd) && !targetsCodeEarly;
+      /\.tsx?\b|\.jsx?\b|\.cs\b/i.test(cmd);
+    const hasNonCodeTargetEarly = /\.(sql|md|json|yaml|yml|txt|env|sh|css|scss|log|toml|xml|csproj|slnx?|props|targets)\b/i.test(cmd) && !targetsCodeEarly;
     if (hasNonCodeTargetEarly) process.exit(0);
 
     const isSimplePipe = /\|/.test(cmd) && !/xargs|exec/.test(cmd);
@@ -79,15 +79,15 @@ process.stdin.on('end', () => {
 
   const targetsCode =
     /\bsrc[\\/]|\bapp[\\/]|components[\\/]|lib[\\/]|hooks[\\/]|utils[\\/]|services[\\/]|actions[\\/]/i.test(cmd) ||
-    /\.tsx?\b|\.jsx?\b/i.test(cmd) ||
-    /-t\s+(ts|tsx|js|jsx|typescript|javascript)\b/i.test(cmd) ||
-    /--type[= ](ts|tsx|js|jsx|typescript)\b/i.test(cmd) ||
+    /\.tsx?\b|\.jsx?\b|\.cs\b/i.test(cmd) ||
+    /-t\s+(ts|tsx|js|jsx|typescript|javascript|cs|csharp)\b/i.test(cmd) ||
+    /--type[= ](ts|tsx|js|jsx|typescript|cs|csharp)\b/i.test(cmd) ||
     /\bfind\b.*\b(src|app|components|lib)\b/.test(cmd) ||
     /\bxargs\b.*\b(grep|rg|ag|ack)\b/i.test(cmd) ||
     /-exec\s+(grep|rg|ag|ack)\b/i.test(cmd);
 
   const hasNonCodeTarget =
-    /\.(sql|md|json|yaml|yml|txt|env|sh|css|scss|log|toml|xml)\b/i.test(cmd) &&
+    /\.(sql|md|json|yaml|yml|txt|env|sh|css|scss|log|toml|xml|csproj|slnx?|props|targets)\b/i.test(cmd) &&
     !targetsCode;
 
   // Symbols are present — only bypass if the command is unambiguously
@@ -163,8 +163,8 @@ function symbolsOf(text) {
   return symbols;
 }
 
-const CODE_TARGET = /\bsrc[\\/]|\bapp[\\/]|components[\\/]|lib[\\/]|hooks[\\/]|utils[\\/]|services[\\/]|actions[\\/]|\.tsx?\b|\.jsx?\b|-t\s+(ts|tsx|js|jsx|typescript|javascript)\b|--type[= ](ts|tsx|js|jsx|typescript)\b|\b(xargs|find)\b|-exec\b/i;
-const NON_CODE_TARGET = /\.(sql|md|json|yaml|yml|txt|env|sh|css|scss|log|toml|xml)\b/i;
+const CODE_TARGET = /\bsrc[\\/]|\bapp[\\/]|components[\\/]|lib[\\/]|hooks[\\/]|utils[\\/]|services[\\/]|actions[\\/]|\.tsx?\b|\.jsx?\b|\.cs\b|-t\s+(ts|tsx|js|jsx|typescript|javascript|cs|csharp)\b|--type[= ](ts|tsx|js|jsx|typescript|cs|csharp)\b|\b(xargs|find)\b|-exec\b/i;
+const NON_CODE_TARGET = /\.(sql|md|json|yaml|yml|txt|env|sh|css|scss|log|toml|xml|csproj|slnx?|props|targets)\b/i;
 
 function onlyDocGreps(cmd) {
   // heredocs and command substitution hide what a grep reads: keep the whole-command check

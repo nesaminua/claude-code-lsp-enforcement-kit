@@ -157,6 +157,7 @@ const LSP_PROJECT_FILES = {
   'pyright-lsp': ['pyproject.toml', 'setup.py', 'setup.cfg', 'requirements.txt', 'Pipfile', 'pyrightconfig.json'],
   'gopls-lsp': ['go.mod', 'go.work'],
   'rust-analyzer-lsp': ['Cargo.toml'],
+  'csharp-lsp': ['*.sln', '*.slnx', '*.csproj'],
 };
 
 // The server each plugin starts (its lspServers command). Without it on PATH the plugin is enabled but
@@ -166,6 +167,7 @@ const LSP_SERVER = {
   'pyright-lsp': 'pyright-langserver',
   'gopls-lsp': 'gopls',
   'rust-analyzer-lsp': 'rust-analyzer',
+  'csharp-lsp': 'csharp-ls',
 };
 
 function onPath(command) {
@@ -192,7 +194,11 @@ function hasLspPlugin() {
     const plugins = readJsonSilent(file)?.enabledPlugins;
     if (plugins && typeof plugins === 'object') Object.assign(enabled, plugins);
   }
-  const has = (names) => names.some((n) => fs.existsSync(path.join(project, n)));
+  // `*.csproj` and the like are named after the project: matched by suffix among the top-level files
+  const topLevel = () => { try { return fs.readdirSync(project); } catch { return []; } };
+  const has = (names) => names.some((n) => (n.startsWith('*')
+    ? topLevel().some((f) => f.endsWith(n.slice(1)))
+    : fs.existsSync(path.join(project, n))));
   return Object.entries(enabled).some(([key, on]) => {
     if (on !== true || !OFFICIAL_LSP_PLUGIN.test(key)) return false;
     const name = key.split('@')[0];
