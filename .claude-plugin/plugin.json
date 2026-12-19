@@ -1,6 +1,6 @@
 {
   "name": "lsp-enforcement-kit",
-  "version": "2.6.4",
+  "version": "2.7.0",
   "description": "Nudges Claude Code to navigate code with LSP instead of grep and whole-file reads",
   "license": "MIT",
   "repository": "https://github.com/nesaminua/claude-code-lsp-enforcement-kit",

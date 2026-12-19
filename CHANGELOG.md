@@ -4,6 +4,18 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 
 ## [Unreleased]
 
+## [2.7.0] — 2026-12-19
+
+### Added
+- **`scripts/reread-count.js`** counts re-reads in your own transcripts, with `--since` and `--until` for before and after.
+- **context-mode:** the grep guard also judges shell greps sent through `ctx_execute`, `ctx_batch` and `ctx_batch_execute`. The installers widen the old `Bash` matcher in place; a matcher you changed stays.
+- **Partial references note:** a references call within two minutes of the first LSP call says once per session that the server may still be loading the project and the list may be partial.
+
+### Fixed
+- **Unquoted symbols are caught.** `grep -rn activateBoard src` took `src` for the pattern and ran. Flags with a value (`-A 3`, `-t js`, `--include "*.js"`), `-e`, pipes and `xargs` are read too; `grep -v` and greps over non-code files still run.
+- A grep over `node_modules/...` given as a relative path runs, as one with a path before it already did.
+- **The "246 of 710 Reads" number is gone** from the README. A recount did not confirm it.
+
 ## [2.6.4] — 2026-12-17
 
 ### Fixed
