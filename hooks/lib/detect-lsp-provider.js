@@ -160,6 +160,27 @@ const LSP_PROJECT_FILES = {
   'csharp-lsp': ['*.sln', '*.slnx', '*.csproj'],
 };
 
+// `*.sln` and `*.csproj` often sit below the root (src/App/App.csproj): look two levels down. The
+// folder cap keeps a hook cheap when it runs somewhere huge, like a home directory.
+const MARKER_DEPTH = 2;
+const MARKER_MAX_DIRS = 200;
+const SKIPPED_DIRS = /^(\..*|node_modules|bin|obj)$/i;
+
+function hasFileWithSuffix(root, suffixes) {
+  const queue = [{ dir: root, depth: 0 }];
+  for (let i = 0; i < queue.length && i < MARKER_MAX_DIRS; i++) {
+    const { dir, depth } = queue[i];
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    if (entries.some((e) => !e.isDirectory() && suffixes.some((s) => e.name.endsWith(s)))) return true;
+    if (depth === MARKER_DEPTH) continue;
+    for (const e of entries) {
+      if (e.isDirectory() && !SKIPPED_DIRS.test(e.name)) queue.push({ dir: path.join(dir, e.name), depth: depth + 1 });
+    }
+  }
+  return false;
+}
+
 // The server each plugin starts (its lspServers command). Without it on PATH the plugin is enabled but
 // LSP cannot answer, so it must not count.
 const LSP_SERVER = {
@@ -194,11 +215,12 @@ function hasLspPlugin() {
     const plugins = readJsonSilent(file)?.enabledPlugins;
     if (plugins && typeof plugins === 'object') Object.assign(enabled, plugins);
   }
-  // `*.csproj` and the like are named after the project: matched by suffix among the top-level files
-  const topLevel = () => { try { return fs.readdirSync(project); } catch { return []; } };
-  const has = (names) => names.some((n) => (n.startsWith('*')
-    ? topLevel().some((f) => f.endsWith(n.slice(1)))
-    : fs.existsSync(path.join(project, n))));
+  // `*.csproj` and the like are named after the project: matched by suffix, the rest by exact name
+  const has = (names) => {
+    const suffixes = names.filter((n) => n.startsWith('*')).map((n) => n.slice(1));
+    if (suffixes.length > 0 && hasFileWithSuffix(project, suffixes)) return true;
+    return names.some((n) => !n.startsWith('*') && fs.existsSync(path.join(project, n)));
+  };
   return Object.entries(enabled).some(([key, on]) => {
     if (on !== true || !OFFICIAL_LSP_PLUGIN.test(key)) return false;
     const name = key.split('@')[0];

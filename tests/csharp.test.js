@@ -48,3 +48,23 @@ test('a grep over MSBuild and solution files runs', () => {
     assert.equal(denied(run(csharpBox(), 'bash-grep-block.js', bash(command))), false, command);
   }
 });
+
+function nestedBox(file) {
+  const box = csharpBox(null);
+  fs.mkdirSync(path.join(box.project, path.dirname(file)), { recursive: true });
+  fs.writeFileSync(path.join(box.project, file), '');
+  return box;
+}
+const symbolGrep = bash('grep -rn "GetUserById" src/');
+
+for (const file of ['src/App.sln', 'src/App/App.csproj']) {
+  test(`csharp-lsp counts with the project file at ${file}`, () => {
+    assert.equal(denied(run(nestedBox(file), 'bash-grep-block.js', symbolGrep)), true);
+  });
+}
+
+for (const file of ['a/b/c/App.csproj', 'node_modules/pkg/App.csproj', 'obj/App.csproj', 'bin/App.csproj', '.cache/App.csproj']) {
+  test(`csharp-lsp stays silent for a project file at ${file}`, () => {
+    assert.equal(run(nestedBox(file), 'bash-grep-block.js', symbolGrep).stdout.trim(), '');
+  });
+}
