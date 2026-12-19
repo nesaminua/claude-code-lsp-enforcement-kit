@@ -90,6 +90,9 @@ function Hook-Command {
 }
 
 $Tracker     = Hook-Command 'lsp-usage-tracker.js'
+$GrepGuard   = Hook-Command 'bash-grep-block.js'
+# Bash, and the MCP tools context-mode runs shell commands through.
+$ShellTools  = 'Bash|mcp__.*__ctx_(execute|batch|batch_execute)'
 $LspTools    = 'LSP|mcp__(plugin_[^_]+_)?(cclsp|serena)__.*'
 $OldLspTools = @(
     'mcp__cclsp__find_definition|mcp__cclsp__find_references|mcp__cclsp__find_workspace_symbols|mcp__cclsp__find_implementation|mcp__cclsp__get_hover|mcp__cclsp__get_diagnostics|mcp__cclsp__get_incoming_calls|mcp__cclsp__get_outgoing_calls',
@@ -125,7 +128,7 @@ Ensure-Key -Table $settings.hooks -Key 'SessionStart' -Default @()
 $preToolUse = @(
     @{ matcher = 'Grep';  hooks = @(@{ type = 'command'; command = (Hook-Command 'lsp-first-guard.js') }) },
     @{ matcher = 'Glob';  hooks = @(@{ type = 'command'; command = (Hook-Command 'lsp-first-glob-guard.js') }) },
-    @{ matcher = 'Bash';  hooks = @(@{ type = 'command'; command = (Hook-Command 'bash-grep-block.js') }) },
+    @{ matcher = $ShellTools; hooks = @(@{ type = 'command'; command = $GrepGuard }) },
     @{ matcher = 'Read';  hooks = @(@{ type = 'command'; command = (Hook-Command 'lsp-first-read-guard.js') }) },
     @{ matcher = 'Agent'; hooks = @(@{ type = 'command'; command = (Hook-Command 'lsp-pre-delegation.js') }) },
     @{ matcher = 'Read';  hooks = @(@{ type = 'command'; command = (Hook-Command 'big-read-guard.js') }) },
@@ -150,6 +153,13 @@ foreach ($entry in $settings.hooks.SessionStart) {
         foreach ($h in $entry.hooks) {
             if ($h.command -eq $sessionStart[0].hooks[0].command) { $entry.Remove('matcher'); break }
         }
+    }
+}
+
+# Before v2.7 the grep guard matched Bash only: widen that entry in place.
+foreach ($entry in $settings.hooks.PreToolUse) {
+    if ($entry -and $entry.matcher -ceq 'Bash' -and @($entry.hooks).Count -eq 1 -and @($entry.hooks)[0].command -ceq $GrepGuard) {
+        $entry.matcher = $ShellTools
     }
 }
 

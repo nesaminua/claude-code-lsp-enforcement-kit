@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// bash-grep-block.js — PreToolUse hook (matcher: Bash)
+// bash-grep-block.js — PreToolUse hook (matcher: Bash and context-mode's shell tools)
 // grep/rg/ag/ack with code symbols over code paths. BLOCKS only while LSP is not ready this
 // session (no successful LSP call, no ToolSearch that loaded the LSP tools): the fix is one call.
 // Once LSP is ready it WARNS once per session: 244 blocks in 5 days of telemetry, each
@@ -12,6 +12,8 @@ const fs = require('fs');
 const { buildPreloadLine, buildStructuredBlockResponse, detectProviders } = require('./lib/detect-lsp-provider');
 const { buildGrepSuggestion, grepSteps } = require('./lib/grep-suggestion');
 const { allListing } = require('./lib/listing-grep');
+const { unquotedPatterns } = require('./lib/grep-pattern');
+const { shellCommandOf } = require('./lib/shell-command');
 const { warnOnce, sessionScope, bump } = require('./lib/warn-once');
 const { lspReady } = require('./lib/lsp-flag');
 
@@ -35,34 +37,35 @@ process.stdin.on('data', d => { raw += d; });
 process.stdin.on('end', () => {
   let data;
   try { data = JSON.parse(raw) || {}; } catch { process.exit(0); }
-  if (data.tool_name !== 'Bash') process.exit(0);
-
   // String coercion: non-string command would throw on .trim() and fail-open.
   // Zero-width strip: prevents `grep\u200BUserFunc` evasion.
-  const cmd = String(data.tool_input?.command ?? '').trim().replace(ZERO_WIDTH, '');
+  const cmd = shellCommandOf(data).trim().replace(ZERO_WIDTH, '');
   // Case-insensitive to catch `GREP`, `RG` variants
   if (!/\b(grep|rg|ag|ack)\b/i.test(cmd)) process.exit(0);
   if (/\bgit\s+grep\b/i.test(cmd)) process.exit(0);
   if (allListing(cmd)) process.exit(0);
   if (/(?:^|[\/\\])(?:supabase[\/\\]migrations|\.task|\.claude|node_modules|knowledge-vault)(?:[\/\\]|$)/i.test(cmd)) process.exit(0);
+  if (/[\s"'](?:supabase[\/\\]migrations|\.task|\.claude|node_modules|knowledge-vault)[\/\\]/i.test(cmd)) process.exit(0);
   if (/--include=?\S*\.(sql|md|json|yaml|yml|txt|env|sh|css|scss|log)\b/i.test(cmd)) process.exit(0);
 
   const cleaned = cmd.replace(/\\"/g, '"');
-  const patternMatch =
+  const quotedMatch =
     cleaned.match(/\b(?:grep|rg|ag|ack)\s+(?:-\S+\s+)*"([^"]+)"/i) ||
-    cleaned.match(/\b(?:grep|rg|ag|ack)\s+(?:-\S+\s+)*'([^']+)'/i) ||
+    cleaned.match(/\b(?:grep|rg|ag|ack)\s+(?:-\S+\s+)*'([^']+)'/i);
+  const unquoted = unquotedPatterns(cleaned);
+  const anyWord = unquoted.found || quotedMatch ? null :
     cleaned.match(/\b(?:grep|rg|ag|ack)\s+(?:(?:-\w+\s+(?:[a-z]+\s+)?)*?)([A-Z][a-zA-Z]\w+)/i);
 
-  if (!patternMatch) process.exit(0);
+  const patterns = [...(quotedMatch || anyWord || []).slice(1, 2), ...unquoted.patterns];
+  if (patterns.length === 0) process.exit(0);
 
-  const fullPattern = patternMatch[1];
   // Strip zero-width chars from the matched pattern (already stripped from cmd,
   // but an explicit safety for pattern extraction edge cases).
   // NOTE: split on BOTH `|` and `.` — previously we stripped dots, which merged
   // dotted expressions like `mcp.Tool` into `mcpTool` (camelCase false positive).
   // Now we split on dots so each side is evaluated independently.
-  const parts = fullPattern
-    .split(/\\?\||\./)
+  const parts = patterns
+    .flatMap(p => p.split(/\\?\||\./))
     .map(p => p.replace(ZERO_WIDTH, '').replace(/[*+?^${}()[\]\\]/g, '').trim())
     .filter(Boolean);
   const symbols = parts.filter(p => {

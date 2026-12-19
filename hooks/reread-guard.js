@@ -2,8 +2,8 @@
 'use strict';
 
 // reread-guard.js — PreToolUse + PostToolUse hook (matcher: Read)
-// A Read whose content is already in the context, unchanged, is pure context growth: in 40
-// sessions 246 of 710 Reads were such repeats. PostToolUse records what was read; PreToolUse
+// A Read whose content is already in the context, unchanged, is pure context growth
+// (scripts/reread-count.js counts them). PostToolUse records what was read; PreToolUse
 // refuses the same file + range while its mtime and size are unchanged. Refused once only:
 // the identical Read right after a refusal passes. lsp-session-reset.js drops the ledger when
 // the context is compacted, since the content is then no longer there. Fail-open.

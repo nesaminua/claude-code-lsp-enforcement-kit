@@ -78,4 +78,4 @@ function allListing(cmd) {
   return judged > 0 && judged === found;
 }
 
-module.exports = { allListing };
+module.exports = { allListing, TOOLS, splitSegments, toolOf };

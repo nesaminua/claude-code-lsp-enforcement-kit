@@ -279,9 +279,9 @@ The guard parses the glob pattern, extracts alphabetic tokens, and nudges once p
 
 ### 3. `bash-grep-block.js` — Shell Grep Guard
 
-**Hook type:** PreToolUse | **Matcher:** `Bash`
+**Hook type:** PreToolUse | **Matcher:** `Bash|mcp__.*__ctx_(execute|batch|batch_execute)`
 
-Same detection logic, but for `Bash(grep "UserService" src/)`, `Bash(rg handleSubmit)`, etc. This is the one hook that still blocks: a code-symbol grep over code paths is refused **until the session's first successful LSP call, or a ToolSearch that loaded the LSP tools**. The block names the exact LSP call and, for deferred tools, the ToolSearch preload. After that the grep runs with a hint once per session. Subagents, machines with no detected LSP provider, and a session that was already refused twice get only the hint.
+Same detection logic, but for `Bash(grep "UserService" src/)`, `Bash(rg handleSubmit)`, etc., quoted or not. The same greps sent through [context-mode](https://github.com/mksglu/context-mode) (`ctx_execute` with a shell language, `ctx_batch`) are judged too, so both can run side by side with no extra setup. This is the one hook that still blocks: a code-symbol grep over code paths is refused **until the session's first successful LSP call, or a ToolSearch that loaded the LSP tools**. The block names the exact LSP call and, for deferred tools, the ToolSearch preload. After that the grep runs with a hint once per session. Subagents, machines with no detected LSP provider, and a session that was already refused twice get only the hint.
 
 Allows silently: `git grep` (history search), greps that only list files, count or test for a match (`-l`, `-L`, `-c`, `-q`, `rg --files`, `ag -g`, `ack -f`; every grep in the command must be one), non-code paths, non-code file type filters, patterns without code symbols.
 
@@ -406,6 +406,8 @@ Session start
 
 Tracks successful LSP calls in a per-project state file. Other hooks read this state to make gate decisions. A `ToolSearch` whose response holds LSP tool schemas sets `tools_loaded: true`, which lifts the Bash grep block.
 
+**Partial references (v2.7):** a language server that is still loading the project can answer a references call with part of the list and no sign of it. A references call within two minutes of the first LSP call gets one note per session: the list may be partial, the same call repeated in about 20 seconds returns all of it.
+
 **State file:** `~/.claude/state/lsp-ready-<md5-hash-of-cwd>`
 
 ```json
@@ -434,7 +436,18 @@ An advisory version of this ("prefer offset/limit") was followed 3 times out of 
 
 **Hook type:** PreToolUse + PostToolUse | **Matcher:** `Read`
 
-PostToolUse records every Read (file, offset, limit, mtime, size). PreToolUse refuses a Read of the same file and range while the file is unchanged, because its content is already in the context. In 40 sessions, 246 of 710 Reads were exactly that. A different range, an edited file, or the same Read repeated right after the refusal pass. After a `/compact` the ledger is dropped, because the content is no longer in context.
+PostToolUse records every Read (file, offset, limit, mtime, size). PreToolUse refuses a Read of the same file and range while the file is unchanged, because its content is already in the context. A different range, an edited file, or the same Read repeated right after the refusal pass. After a `/compact` the ledger is dropped, because the content is no longer in context.
+
+Count your own re-reads, before and after installing:
+
+```bash
+node scripts/reread-count.js --until 2026-12-01
+node scripts/reread-count.js --since 2026-12-01
+```
+
+It reads the transcripts in `~/.claude/projects` locally and prints numbers only. A re-read is the same range of the same file with the same content, in one context, with no compaction in between. `--project name` and `--json` narrow and export it. Claude Code deletes transcripts after 30 days by default, so count the "before" first.
+
+Up to v2.6.4 this README said 246 of 710 Reads were re-reads. That came from a one-off script, and a recount did not confirm it, so the number is gone. The likely cause: Claude Code can write a message into the transcript twice, and the copies were counted as reads.
 
 ### 10. `bash-big-read-guard.js` — The Shell Route
 

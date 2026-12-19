@@ -47,10 +47,13 @@ settings.enabledPlugins['typescript-lsp@claude-plugins-official'] = true;
 const cmd = (file) => process.env.CUSTOM_HOOKS_DIR
   ? 'node ' + JSON.stringify(process.env.CUSTOM_HOOKS_DIR + '/' + file)
   : 'node ~/.claude/hooks/' + file;
+// Bash, and the MCP tools context-mode runs shell commands through.
+const SHELL_TOOLS = 'Bash|mcp__.*__ctx_(execute|batch|batch_execute)';
+const GREP_GUARD = cmd('bash-grep-block.js');
 const preToolUse = [
   { matcher: 'Grep', hooks: [{ type: 'command', command: cmd('lsp-first-guard.js') }] },
   { matcher: 'Glob', hooks: [{ type: 'command', command: cmd('lsp-first-glob-guard.js') }] },
-  { matcher: 'Bash', hooks: [{ type: 'command', command: cmd('bash-grep-block.js') }] },
+  { matcher: SHELL_TOOLS, hooks: [{ type: 'command', command: GREP_GUARD }] },
   { matcher: 'Read', hooks: [{ type: 'command', command: cmd('lsp-first-read-guard.js') }] },
   { matcher: 'Agent', hooks: [{ type: 'command', command: cmd('lsp-pre-delegation.js') }] },
   { matcher: 'Read', hooks: [{ type: 'command', command: cmd('big-read-guard.js') }] },
@@ -86,6 +89,13 @@ if (!settings.hooks.SessionStart) settings.hooks.SessionStart = [];
 for (const entry of settings.hooks.PostToolUse) {
   if (entry && OLD_LSP_TOOLS.includes(entry.matcher) &&(entry.hooks || []).some(h => h && h.command === TRACKER)) {
     entry.matcher = LSP_TOOLS;
+  }
+}
+
+// Before v2.7 the grep guard matched Bash only: widen that entry in place.
+for (const entry of settings.hooks.PreToolUse) {
+  if (entry && entry.matcher === 'Bash' && (entry.hooks || []).length === 1 && entry.hooks[0].command === GREP_GUARD) {
+    entry.matcher = SHELL_TOOLS;
   }
 }
 

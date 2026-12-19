@@ -20,7 +20,7 @@
         ]
       },
       {
-        "matcher": "Bash",
+        "matcher": "Bash|mcp__.*__ctx_(execute|batch|batch_execute)",
         "hooks": [
           {
             "type": "command",
