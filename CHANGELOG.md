@@ -4,6 +4,13 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 
 ## [Unreleased]
 
+## [2.7.1] — 2026-12-19
+
+### Fixed
+- **A doc grep after a code command runs.** In a command list (`;`, `&&`, `||`) each grep is judged on its own, so `cat src/view.ts; grep -n "Threads" docs/report.md` is no longer refused. A pipeline stays one unit, and lists with a heredoc or command substitution keep the whole-command check.
+
+Thanks to @mygrexit (#17).
+
 ## [2.7.0] — 2026-12-19
 
 ### Added
