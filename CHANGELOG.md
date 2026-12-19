@@ -4,6 +4,11 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 
 ## [Unreleased]
 
+## [2.8.0] — 2026-12-19
+
+### Added
+- **C#:** the official `csharp-lsp` plugin counts, in a project with a top-level `*.sln`, `*.slnx` or `*.csproj` and `csharp-ls` on PATH. Symbol greps over `.cs` files are judged like the TypeScript ones and whole Reads of `.cs` files get the warmup hint. Greps over `.csproj`, `.sln`, `.props` and `.targets` run.
+
 ## [2.7.1] — 2026-12-19
 
 ### Fixed
@@ -197,6 +202,9 @@ Initial release.
 - `install.sh` — idempotent installer with `settings.json` merge.
 
 [Unreleased]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.4...HEAD
+[2.8.0]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.7.1...v2.8.0
+[2.7.1]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.7.0...v2.7.1
+[2.7.0]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.4...v2.7.0
 [2.6.4]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.3...v2.6.4
 [2.6.3]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.2...v2.6.3
 [2.6.2]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.1...v2.6.2
