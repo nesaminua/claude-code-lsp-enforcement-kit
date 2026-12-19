@@ -4,6 +4,11 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 
 ## [Unreleased]
 
+## [2.8.1] — 2026-12-19
+
+### Fixed
+- **C# projects in subfolders count.** `*.sln`, `*.slnx` and `*.csproj` are looked for up to two folders below the project root (`src/App/App.csproj`), skipping `bin`, `obj`, `node_modules` and dot folders. Other languages are unchanged.
+
 ## [2.8.0] — 2026-12-19
 
 ### Added
@@ -202,6 +207,7 @@ Initial release.
 - `install.sh` — idempotent installer with `settings.json` merge.
 
 [Unreleased]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.4...HEAD
+[2.8.1]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.8.0...v2.8.1
 [2.8.0]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.7.1...v2.8.0
 [2.7.1]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.7.0...v2.7.1
 [2.7.0]: https://github.com/nesaminua/claude-code-lsp-enforcement-kit/compare/v2.6.4...v2.7.0
