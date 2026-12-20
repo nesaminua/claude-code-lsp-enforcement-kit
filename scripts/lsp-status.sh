@@ -109,15 +109,30 @@ if [ -f "$HOOKS_DIR/lib/detect-lsp-provider.js" ]; then
   printf '  Detected providers:  %s %s\n' "$icon" "$providers"
 fi
 
-# 4. Current cwd state file
-# Same key as hooks/lib/lsp-flag.js: the project root, not the directory the script runs in.
-CWD_HASH=$(node -e "console.log(require('crypto').createHash('md5').update(process.env.CLAUDE_PROJECT_DIR || process.cwd()).digest('hex').slice(0,12))" 2>/dev/null || echo "")
-FLAG="$STATE_DIR/lsp-ready-$CWD_HASH"
+# 4. State for the project
+# hooks/lib/lsp-flag.js keeps one file per session, each naming its project root in `cwd`: show the
+# newest session of this project (the project root, not the directory the script runs in).
+PROJECT="${CLAUDE_PROJECT_DIR:-$(pwd)}"
+FLAG=$(PROJECT="$PROJECT" DIR="$STATE_DIR/lsp-ready" node -e "
+  const fs = require('fs'), path = require('path');
+  let best = null;
+  try {
+    for (const name of fs.readdirSync(process.env.DIR)) {
+      const file = path.join(process.env.DIR, name);
+      try {
+        const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (d.cwd === process.env.PROJECT && (!best || d.timestamp > best.t)) best = { file, t: d.timestamp };
+      } catch {}
+    }
+  } catch {}
+  console.log(best ? best.file : '');
+" 2>/dev/null || echo "")
+
 
 echo
-echo "${BOLD}State for the project${NC} (${CLAUDE_PROJECT_DIR:-$(pwd)})"
+echo "${BOLD}State for the project${NC} ($PROJECT, newest session)"
 echo "------------------------"
-if [ -n "$CWD_HASH" ] && [ -f "$FLAG" ]; then
+if [ -n "$FLAG" ] && [ -f "$FLAG" ]; then
   eval "$(node -e "
     try {
       const d = JSON.parse(require('fs').readFileSync('$FLAG','utf8'));
@@ -146,8 +161,7 @@ if [ -n "$CWD_HASH" ] && [ -f "$FLAG" ]; then
     echo "  ${YELLOW}!${NC} Not warmed up. The first code Read gets a one-time nudge; a code-symbol grep in Bash is blocked."
   fi
 else
-  echo "  ${DIM}No state file for this cwd yet. The first code Read gets the Gate 1 warmup nudge.${NC}"
-  [ -n "$CWD_HASH" ] && echo "  ${DIM}Expected path: $FLAG${NC}"
+  echo "  ${DIM}No session of this project has LSP state yet. The first code Read gets the Gate 1 warmup nudge.${NC}"
 fi
 
 echo

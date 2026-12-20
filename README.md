@@ -377,15 +377,15 @@ Agent({
 
 **Hook type:** SessionStart | **Matcher:** none (runs on every start; what it does depends on the `source`: startup, clear, compact, resume)
 
-The Read guard's state file (`~/.claude/state/lsp-ready-<cwd-hash>`) has a 24-hour expiry. Without this hook, a new session inherits yesterday's `nav_count` — and if that count was ≥ 2, the guard is permanently in **surgical mode** for today's session: unlimited Reads with zero LSP calls required. A full bypass of the enforcement chain.
+The Read guard's state file (`~/.claude/state/lsp-ready/lsp-ready-<hash>`, one per project and session) has a 24-hour expiry. Without this hook, a new session inherits yesterday's `nav_count` — and if that count was ≥ 2, the guard is permanently in **surgical mode** for today's session: unlimited Reads with zero LSP calls required. A full bypass of the enforcement chain.
 
-On a fresh start (`startup`, `clear`) this hook deletes the state file for the session's cwd. The next code Read gets the Gate 1 warmup nudge again, and a code-symbol grep in Bash is blocked again until the first LSP call. On `compact` the LSP state stays (LSP really was used), but the session's re-read ledger and one-time hints are dropped, since the context they assumed was summarized away. `resume` keeps everything. Every start also prunes hook state older than a day. After warmup, the standard progression kicks in (Gate 2 → 3 → 4 → 5) until real LSP navigation calls turn on surgical mode.
+On a fresh start (`startup`, `clear`) this hook deletes the session's state file. The next code Read gets the Gate 1 warmup nudge again, and a code-symbol grep in Bash is blocked again until the first LSP call. On `compact` the LSP state stays (LSP really was used), but the session's re-read ledger and one-time hints are dropped, since the context they assumed was summarized away. `resume` keeps everything. Every start also prunes hook state older than a day. After warmup, the standard progression kicks in (Gate 2 → 3 → 4 → 5) until real LSP navigation calls turn on surgical mode.
 
 **Session lifecycle with reset:**
 ```
 Session start
   │
-  ├─ lsp-session-reset.js → unlinks lsp-ready-<hash>
+  ├─ lsp-session-reset.js → unlinks this session's lsp-ready-<hash>
   │
   ├─ Read(page.tsx) → runs, Gate 1 nudge → "warmup first"
   │
@@ -396,7 +396,7 @@ Session start
   └─ (2 nav calls later) SURGICAL MODE unlocked
 ```
 
-**Safety:** the hook only deletes the flag for the current cwd — other projects' state files are left alone. Failure is silent (never blocks session start).
+**Safety:** the hook only deletes the current session's flag. Other sessions in the same project (parallel terminals, worktree tools, agent UIs) keep theirs, and LSP loaded in one of them does not count for another. Failure is silent (never blocks session start).
 
 **Preload at start (v2.5):** on every start but `resume` it also returns the ToolSearch preload line for the detected providers as `additionalContext`, so a session with deferred LSP tools loads them before its first search instead of being refused one grep. It is a few hundred tokens in the cached prefix.
 
@@ -404,11 +404,11 @@ Session start
 
 **Hook type:** PostToolUse | **Matcher:** the built-in `LSP` tool and every cclsp or Serena tool, standalone or plugin-wrapped (`LSP|mcp__(plugin_[^_]+_)?(cclsp|serena)__.*`), and `ToolSearch`
 
-Tracks successful LSP calls in a per-project state file. Other hooks read this state to make gate decisions. A `ToolSearch` whose response holds LSP tool schemas sets `tools_loaded: true`, which lifts the Bash grep block.
+Tracks successful LSP calls in a state file per project and session. Other hooks read this state to make gate decisions. A `ToolSearch` whose response holds LSP tool schemas sets `tools_loaded: true`, which lifts the Bash grep block.
 
 **Partial references (v2.7):** a language server that is still loading the project can answer a references call with part of the list and no sign of it. A references call within two minutes of the first LSP call gets one note per session: the list may be partial, the same call repeated in about 20 seconds returns all of it.
 
-**State file:** `~/.claude/state/lsp-ready-<md5-hash-of-cwd>`
+**State file:** `~/.claude/state/lsp-ready/lsp-ready-<md5 of project root + session id>`
 
 ```json
 {
@@ -428,7 +428,7 @@ Tracks successful LSP calls in a per-project state file. Other hooks read this s
 
 **Hook type:** PreToolUse | **Matcher:** `Read`
 
-The first whole-file Read (no `offset`/`limit`) of a text file over **300 lines** in a session is refused with the way to find the part: `grep -n` for text, LSP for a symbol, `grep -n '^#'` for the headings of a `.md`. Then Claude reads 30-80 lines around the match. If the whole file is really needed, the identical Read right after the refusal passes, so the worst case is one extra call. Images, PDFs and notebooks are never touched.
+The first whole-file Read (no `offset`/`limit`) of a text file over **300 lines** in a session is refused with the way to find the part: `grep -n` for text, LSP for a symbol, `grep -n '^#'` for the headings of a `.md`. Then Claude reads 30-80 lines around the match. If the whole file is really needed, the identical Read right after the refusal passes, so the worst case is one extra call. Images, PDFs and notebooks are never touched, and neither are the tool outputs Claude Code saves when they are too large for the context (`~/.claude/projects/<project>/<session>/tool-results/`): Claude Code itself tells the model to read those.
 
 An advisory version of this ("prefer offset/limit") was followed 3 times out of 82. Refuse-once is what changed the habit.
 
@@ -453,7 +453,7 @@ Up to v2.6.4 this README said 246 of 710 Reads were re-reads. That came from a o
 
 **Hook type:** PreToolUse | **Matcher:** `Bash`
 
-The same 300-line rule for `cat`, `bat`, `nl`, `less`, `more`, `head`/`tail` past 300 lines or `-n +K`, and `sed -n` to `$` or wider than 300 lines. Refused once per file and session; the same command repeated passes. Ranges (`sed -n 10,80p`, `head -40`), pipes (`cat f | grep x`), copies (`cat f > g`), heredoc writes (`cat > f <<EOF`), text inside quotes (a commit message that mentions `cat big.ts`) and small files always pass. Several big files in one command are refused together, so the repeat passes whole. Files are counted up to 4 MB, and FIFOs and devices are never opened.
+The same 300-line rule for `cat`, `bat`, `nl`, `less`, `more`, `head`/`tail` past 300 lines or `-n +K`, and `sed -n` to `$` or wider than 300 lines. Refused once per file and session; the same command repeated passes. Ranges (`sed -n 10,80p`, `head -40`), pipes (`cat f | grep x`), copies (`cat f > g`), heredoc writes (`cat > f <<EOF`), text inside quotes (a commit message that mentions `cat big.ts`), saved tool outputs and small files always pass. Several big files in one command are refused together, so the repeat passes whole. Files are counted up to 4 MB, and FIFOs and devices are never opened.
 
 ## 📦 Installation
 

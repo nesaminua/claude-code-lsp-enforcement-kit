@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { sandbox, run, denied, context, reason, lines } = require('./helpers');
+const { sandbox, run, denied, context, reason, lines, lspFlagFile } = require('./helpers');
 
 const bash = (command, extra = {}) => ({ tool_name: 'Bash', tool_input: { command }, ...extra });
 const read = (file_path, extra = {}) => ({ tool_name: 'Read', tool_input: { file_path, ...extra } });
@@ -63,10 +63,8 @@ test('DS-3: a file over 4 MB is counted up to the cap only, and the message says
 
 test('DS-6: a state file left world-readable by an older version is made private', () => {
   const box = sandbox();
-  const stateDir = path.join(box.home, '.claude', 'state');
-  fs.mkdirSync(stateDir, { recursive: true });
   run(box, 'lsp-usage-tracker.js', { tool_name: 'mcp__cclsp__get_diagnostics', tool_response: { content: [{ type: 'text', text: 'ok' }] } });
-  const flag = fs.readdirSync(stateDir).map((f) => path.join(stateDir, f)).find((f) => path.basename(f).startsWith('lsp-ready-'));
+  const flag = lspFlagFile(box);
   fs.chmodSync(flag, 0o644);
   run(box, 'lsp-usage-tracker.js', { tool_name: 'mcp__cclsp__find_references', tool_response: { content: [{ type: 'text', text: 'ok' }] } });
   assert.equal(fs.statSync(flag).mode & 0o077, 0);

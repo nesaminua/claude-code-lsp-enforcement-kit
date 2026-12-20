@@ -49,12 +49,17 @@ function lines(n) {
   return Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n') + '\n';
 }
 
-// Same flag file lsp-usage-tracker.js writes: ~/.claude/state/lsp-ready-<md5(cwd)[0:12]>.
-function writeLspFlag(box, flag) {
-  const dir = path.join(box.home, '.claude', 'state');
-  fs.mkdirSync(dir, { recursive: true });
-  const hash = crypto.createHash('md5').update(box.project).digest('hex').slice(0, 12);
-  fs.writeFileSync(path.join(dir, `lsp-ready-${hash}`), JSON.stringify({ timestamp: Date.now(), ...flag }));
+// Same flag file lsp-usage-tracker.js writes: ~/.claude/state/lsp-ready/lsp-ready-<md5(project + NUL + session)[0:12]>.
+// `run` sends session 'test-session' unless the input names another.
+function lspFlagFile(box, session = 'test-session', project = box.project) {
+  const hash = crypto.createHash('md5').update(`${project}\0${session}`).digest('hex').slice(0, 12);
+  return path.join(box.home, '.claude', 'state', 'lsp-ready', `lsp-ready-${hash}`);
 }
 
-module.exports = { sandbox, run, denied, context, reason, lines, writeLspFlag };
+function writeLspFlag(box, flag, session, project) {
+  const file = lspFlagFile(box, session, project);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ cwd: project || box.project, timestamp: Date.now(), ...flag }));
+}
+
+module.exports = { sandbox, run, denied, context, reason, lines, writeLspFlag, lspFlagFile };
