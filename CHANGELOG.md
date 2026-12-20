@@ -4,6 +4,9 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 
 ## [Unreleased]
 
+### Fixed
+- **LSP state is kept per session.** Sessions running side by side in one project shared one state file: a new session starting wiped it for all of them, so a session that had loaded LSP got its greps refused again, and LSP loaded in one session lifted the block for every other. The file is now keyed by project and session id (`~/.claude/state/lsp-ready/`), pruned after a day like the other state. `lsp-status.sh` shows the newest session of the project.
+
 ## [2.8.1] — 2026-12-19
 
 ### Fixed

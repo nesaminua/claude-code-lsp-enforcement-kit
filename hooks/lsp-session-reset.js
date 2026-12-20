@@ -4,15 +4,15 @@
 /**
  * lsp-session-reset.js — SessionStart hook
  *
- * startup / clear: wipes the LSP state for the session's cwd. Without this, `nav_count`
- * persists for 24h and a new session inherits "surgical mode" from yesterday's work.
+ * startup / clear: starts this session's LSP state empty. The state is kept per session, so
+ * other sessions in the same project keep theirs.
  *
  * compact: keeps the LSP state (LSP was really used in this session), but drops this
  * session's re-read ledger and one-time hints: what they assumed is in the context was
  * summarized away. resume: keeps everything.
  *
  * Every start also prunes hook state older than a day (re-read ledgers, hint markers,
- * big-read markers). Failure is silent: the hook never blocks a session start.
+ * big-read markers, LSP state). Failure is silent: the hook never blocks a session start.
  *
  * Every start but resume also announces the ToolSearch preload line for the detected providers.
  */
@@ -23,7 +23,7 @@ const { clearFlag } = require('./lib/lsp-flag');
 const { DAY_MS, stateDir, safeName, prune } = require('./lib/state');
 const { buildPreloadLine } = require('./lib/detect-lsp-provider');
 
-const AREAS = ['reread', 'warn-once', 'big-read-guard'];
+const AREAS = ['reread', 'warn-once', 'big-read-guard', 'lsp-ready'];
 
 function dropSession(sessionId) {
   const prefix = `${safeName(sessionId)}_`;

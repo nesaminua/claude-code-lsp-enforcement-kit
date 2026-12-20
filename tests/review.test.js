@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { sandbox, run, denied, context, reason, lines, writeLspFlag } = require('./helpers');
+const { sandbox, run, denied, context, reason, lines, writeLspFlag, lspFlagFile } = require('./helpers');
 
 const ROOT = path.join(__dirname, '..');
 // The plugin's hooks.json: the same registrations as install.sh, with ${CLAUDE_PLUGIN_ROOT} paths.
@@ -52,12 +52,13 @@ test('CR-4: after two refusals in a session the grep block turns into a hint', (
   assert.equal(denied(third), false);
 });
 
-test('CR-4: compact and resume keep the LSP-ready flag, startup clears it', () => {
+test('CR-4: compact and resume keep the LSP-ready flag, startup and clear start the session without it', () => {
   const box = sandbox();
-  for (const [source, kept] of [['compact', true], ['resume', true], ['startup', false]]) {
-    writeLspFlag(box, { warmup_done: true });
-    run(box, 'lsp-session-reset.js', { hook_event_name: 'SessionStart', source });
-    assert.equal(denied(run(box, 'bash-grep-block.js', bash('grep -rn "handleSubmit" src/', { session_id: `s-${source}` }))), !kept, source);
+  for (const [source, kept] of [['compact', true], ['resume', true], ['startup', false], ['clear', false]]) {
+    const session = `s-${source}`;
+    writeLspFlag(box, { warmup_done: true }, session);
+    run(box, 'lsp-session-reset.js', { hook_event_name: 'SessionStart', source, session_id: session });
+    assert.equal(denied(run(box, 'bash-grep-block.js', bash('grep -rn "handleSubmit" src/', { session_id: session }))), !kept, source);
   }
 });
 
@@ -145,9 +146,7 @@ test('LR-1: a big whole Read still counts toward Gates 4/5 once LSP is warm', ()
   fs.writeFileSync(big, lines(400));
   run(box, 'lsp-first-read-guard.js', read(big));
   run(box, 'lsp-first-read-guard.js', read(big));
-  const crypto = require('crypto');
-  const flagFile = path.join(box.home, '.claude', 'state', `lsp-ready-${crypto.createHash('md5').update(box.project).digest('hex').slice(0, 12)}`);
-  assert.equal(JSON.parse(fs.readFileSync(flagFile, 'utf8')).read_count, 1);
+  assert.equal(JSON.parse(fs.readFileSync(lspFlagFile(box), 'utf8')).read_count, 1);
 });
 
 test('CR-10: after a compact the re-read ledger is gone', () => {
