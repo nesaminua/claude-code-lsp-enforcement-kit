@@ -428,7 +428,7 @@ Tracks successful LSP calls in a state file per project and session. Other hooks
 
 **Hook type:** PreToolUse | **Matcher:** `Read`
 
-The first whole-file Read (no `offset`/`limit`) of a text file over **300 lines** in a session is refused with the way to find the part: `grep -n` for text, LSP for a symbol, `grep -n '^#'` for the headings of a `.md`. Then Claude reads 30-80 lines around the match. If the whole file is really needed, the identical Read right after the refusal passes, so the worst case is one extra call. Images, PDFs and notebooks are never touched.
+The first whole-file Read (no `offset`/`limit`) of a text file over **300 lines** in a session is refused with the way to find the part: `grep -n` for text, LSP for a symbol, `grep -n '^#'` for the headings of a `.md`. Then Claude reads 30-80 lines around the match. If the whole file is really needed, the identical Read right after the refusal passes, so the worst case is one extra call. Images, PDFs and notebooks are never touched, and neither are the tool outputs Claude Code saves when they are too large for the context (`~/.claude/projects/<project>/<session>/tool-results/`): Claude Code itself tells the model to read those.
 
 An advisory version of this ("prefer offset/limit") was followed 3 times out of 82. Refuse-once is what changed the habit.
 
@@ -453,7 +453,7 @@ Up to v2.6.4 this README said 246 of 710 Reads were re-reads. That came from a o
 
 **Hook type:** PreToolUse | **Matcher:** `Bash`
 
-The same 300-line rule for `cat`, `bat`, `nl`, `less`, `more`, `head`/`tail` past 300 lines or `-n +K`, and `sed -n` to `$` or wider than 300 lines. Refused once per file and session; the same command repeated passes. Ranges (`sed -n 10,80p`, `head -40`), pipes (`cat f | grep x`), copies (`cat f > g`), heredoc writes (`cat > f <<EOF`), text inside quotes (a commit message that mentions `cat big.ts`) and small files always pass. Several big files in one command are refused together, so the repeat passes whole. Files are counted up to 4 MB, and FIFOs and devices are never opened.
+The same 300-line rule for `cat`, `bat`, `nl`, `less`, `more`, `head`/`tail` past 300 lines or `-n +K`, and `sed -n` to `$` or wider than 300 lines. Refused once per file and session; the same command repeated passes. Ranges (`sed -n 10,80p`, `head -40`), pipes (`cat f | grep x`), copies (`cat f > g`), heredoc writes (`cat > f <<EOF`), text inside quotes (a commit message that mentions `cat big.ts`), saved tool outputs and small files always pass. Several big files in one command are refused together, so the repeat passes whole. Files are counted up to 4 MB, and FIFOs and devices are never opened.
 
 ## 📦 Installation
 

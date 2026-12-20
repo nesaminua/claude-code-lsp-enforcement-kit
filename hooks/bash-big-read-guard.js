@@ -77,6 +77,7 @@ function bigReads(cmd, cwd, scope) {
     for (const token of pathTokens(text).slice(1)) {
       if (/^[-+]/.test(token) || /[$*?]/.test(token)) continue;
       const file = path.resolve(dir, home(token));
+      if (big.isToolOutput(file)) continue;
       const count = big.lineCount(file);
       if (count.lines > big.MAX_LINES) hits.push({ file, count });
     }

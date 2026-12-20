@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { stateDir, writePrivate } = require('./state');
+const { claudeDir } = require('./claude-dir');
 
 const MAX_LINES = 300;
 const SCAN_BYTES = 4 * 1024 * 1024;
@@ -32,6 +33,15 @@ function lineCount(file) {
   } catch { return { lines: 0, partial: false }; } finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
+// A tool output Claude Code saved because it was too large for the context
+// (<config>/projects/<project>/<session>/tool-results/<id>.txt): Claude Code itself tells the model to
+// read it, so a refusal only costs a turn before the same read.
+function isToolOutput(file) {
+  const rel = path.relative(path.join(claudeDir(), 'projects'), file);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+  return rel.split(path.sep).includes('tool-results');
+}
+
 // True the first time this scope asks for this file on this channel; the marker lets the repeat through.
 function firstAsk(channel, scope, file) {
   const key = crypto.createHash('sha1').update(`${channel}\0${scope}\0${file}`).digest('hex').slice(0, 16);
@@ -52,4 +62,4 @@ function howToFind(file) {
 const describe = ({ lines, partial }) =>
   partial ? `over ${lines} lines (only the first 4 MB counted)` : `${lines} lines (~${Math.round(lines * 12 / 1000)}k tokens)`;
 
-module.exports = { MAX_LINES, lineCount, firstAsk, howToFind, describe, shellQuote };
+module.exports = { MAX_LINES, lineCount, firstAsk, howToFind, describe, shellQuote, isToolOutput };

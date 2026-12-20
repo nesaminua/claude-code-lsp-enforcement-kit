@@ -19,6 +19,7 @@ function main(input) {
   if (input.tool_name !== 'Read' || !ti.file_path || NOT_TEXT.test(ti.file_path)) return;
   if (ti.offset !== undefined || ti.limit !== undefined) return;
   const file = path.resolve(input.cwd || process.cwd(), String(ti.file_path));
+  if (big.isToolOutput(file)) return;
   const count = big.lineCount(file);
   if (count.lines <= big.MAX_LINES || !big.firstAsk('read', sessionScope(input), file)) return;
   fs.writeSync(1, JSON.stringify({
